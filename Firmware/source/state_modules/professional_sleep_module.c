@@ -7,6 +7,41 @@
 #include "inner_flash_ram.h"
 #include "ring_startup.h"
 
+#ifdef PS_BP_EXPERIMENT
+#include "../algorithm/bp/mega_bp_step_trimmed.h"
+
+#define PS_BP_SAMPLE_RATE_HZ 100
+// Simulation reference values for debugger-only integration checks.
+#define PS_BP_TEST_SBP 120
+#define PS_BP_TEST_DBP 80
+
+static bool ps_bp_reset_pending;
+static volatile struct {
+    uint8_t sbp;
+    uint8_t dbp;
+    boolean_T need_calibration;
+} ps_bp_probe;
+
+static void ps_bp_process_fifo(const struct afe4900_sensor_data *frames, int16_t count)
+{
+    uint8_t sbp = ps_bp_probe.sbp;
+    uint8_t dbp = ps_bp_probe.dbp;
+    boolean_T need_calibration = false;
+
+    for (int16_t i = 0; i < count; ++i) {
+        int32_t green = frames[i].phase3 - frames[i].phase4;
+        mega_bp_step_trimmed(green, 0, 0, 0, ps_bp_probe.sbp, ps_bp_probe.dbp,
+                             false, PS_BP_SAMPLE_RATE_HZ, ps_bp_reset_pending,
+                             &sbp, &dbp, &need_calibration);
+        ps_bp_reset_pending = false;
+        ps_bp_probe.need_calibration |= need_calibration;
+    }
+
+    ps_bp_probe.sbp = sbp;
+    ps_bp_probe.dbp = dbp;
+}
+#endif
+
 #define PS_TEMP_PERIOD (60)
 extern NIRAM_t NIramCfg;
 
@@ -66,6 +101,13 @@ ret_code_t PS_init(){
     
     memset(g_HrRRNum,0,HR_ALG_RR_NUM*sizeof(uint16_t));
     g_HrRRCnt = 0;
+#ifdef PS_BP_EXPERIMENT
+    mega_bp_step_trimmed_initialize();
+    ps_bp_reset_pending = true;
+    ps_bp_probe.sbp = PS_BP_TEST_SBP;
+    ps_bp_probe.dbp = PS_BP_TEST_DBP;
+    ps_bp_probe.need_calibration = false;
+#endif
     //if(NIramCfg.cur_module != e_PS)
     //    clear_module_report_ram();
 
@@ -168,6 +210,9 @@ void PS_process_sys(void *pMsg){
 void PS_process_i2c(void *pMsg){
     uint16_t evt = *((uint16_t *)pMsg);
 
+    struct afe4900_sensor_data *pData = NULL;
+    int16_t data_len = 0;
+
     i2c_init();
     /******** I2C ACC ***********/
     if (MAJOR_DEV_ACC == (MAJOR_DEV_MASK & evt)) {
@@ -190,11 +235,13 @@ void PS_process_i2c(void *pMsg){
         case OP_READ_SENSOR_DATA:{
             if(AFE4900_check_FIFO_TOGGLE() == false)
                 break;
-            struct afe4900_sensor_data *pData;
-            uint16_t data_len = 0;
             set_afe_fifordy_status();
-            read_afe_value(&pData, 0, &data_len, true, 
-                (RING_AFE_HRV_ON_MODE-1) & afe_get_work_mode());
+            if (read_afe_value(&pData, 0, &data_len, true,
+                    (RING_AFE_HRV_ON_MODE-1) & afe_get_work_mode()) != AFE4900_OK ||
+                    data_len <= 0) {
+                data_len = 0;
+                break;
+            }
                   
             uint8_t ret = SPO2_bufProc_wavelet((void *)pData, data_len);
             if (ret == 1) {
@@ -208,6 +255,11 @@ void PS_process_i2c(void *pMsg){
     }
 
     i2c_uninit();
+#ifdef PS_BP_EXPERIMENT
+    if (data_len > 0) {
+        ps_bp_process_fifo(pData, data_len);
+    }
+#endif
 }
 
 bool PS_process_ble(uint8_t *pR, uint8_t *out){

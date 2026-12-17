@@ -8,14 +8,14 @@
 - Release 应用链接跨度为 `[0x26000, 0x4A498)`，共 **148,632 B（145.15 KiB）**。HEX 实际携带 **148,631 B**，相差 1 B 的对齐空洞。链接窗口内账面剩余 744,296 B（726.85 KiB）。
 - 主要段为 `.text` 112,968 B、`.rodata` 30,327 B、`.vectors` 512 B、`.init` 468 B。RAM 初始化数据在 Flash 另占 `.data` 4,080 B 和 `.fs_data` 40 B。其余为小段及对齐。
 
-FDS 配置 120 个 4 KiB 页（480 KiB），另从 Bootloader 起点向下预留 3 页。应用固定使用 `[0xEE000, 0xF1000)` 作为内部用户数据区。FDS 实际边界由板上 MBR/UICR 记录的 Bootloader 地址决定。
+SES Release 通过编译宏覆盖 SDK 默认值，FDS 使用 150 个 4 KiB 页（600 KiB），另从 Bootloader 起点向下预留 3 页。应用固定使用 `[0xEE000, 0xF1000)` 作为内部用户数据区。FDS 实际边界由板上 MBR/UICR 记录的 Bootloader 地址决定。
 
 | Bootloader 配置 | FDS 区间 | 从当前应用末尾到 FDS 的空间 |
 | --- | --- | ---: |
-| Debug Bootloader 的 SES 工程，起点 `0xF1000` | `[0x76000, 0xEE000)` | **179,048 B（174.85 KiB）** |
-| 普通 Bootloader 的 SES 工程，起点 `0xF6000` | `[0x7B000, 0xF3000)` | 199,528 B（194.85 KiB），该布局下 FDS 与用户数据区重叠 12 KiB |
+| Debug Bootloader 的 SES 工程，起点 `0xF1000` | `[0x58000, 0xEE000)` | **56,168 B（54.85 KiB）** |
+| 普通 Bootloader 的 SES 工程，起点 `0xF6000` | `[0x5D000, 0xF3000)` | 76,648 B（74.85 KiB），该布局下 FDS 与用户数据区重叠 12 KiB |
 
-`scripts/scripts/debug_app-sd-bl-bs-full-SES.bat` 将应用 Release 与第一行的 Debug Bootloader 组合。若烧录采用这套布局，按 **174.85 KiB** 估算应用增长余量，并保留 DFU 升级所需空间。普通 Bootloader 工程还为 MBR 参数页（`0xFE000`）和 Bootloader 设置页（`0xFF000`）各留出 4 KiB。当前目录只有应用 HEX 可供核对，整包和板上 Bootloader 地址待确认。
+`scripts/scripts/debug_app-sd-bl-bs-full-SES.bat` 将应用 Release 与第一行的 Debug Bootloader 组合。若烧录采用这套布局，按 **54.85 KiB** 估算应用增长余量，并保留 DFU 升级所需空间。普通 Bootloader 工程还为 MBR 参数页（`0xFE000`）和 Bootloader 设置页（`0xFF000`）各留出 4 KiB。当前目录只有应用 HEX 可供核对，整包和板上 Bootloader 地址待确认。
 
 ## RAM
 

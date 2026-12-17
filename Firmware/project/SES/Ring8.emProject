@@ -172,6 +172,9 @@
         <file file_name="../../source/state_modules/exercise_module.c" />
         <file file_name="../../source/state_modules/idle_module.c" />
         <file file_name="../../source/state_modules/professional_sleep_module.c" />
+        <file file_name="../../source/algorithm/bp/mega_bp_step_trimmed.c">
+          <configuration Name="Common" gcc_optimization_level="Level 2 for size" />
+        </file>
         <file file_name="../../source/state_modules/pysical_active_module.c" />
         <file file_name="../../source/state_modules/real_time_module.c" />
         <file file_name="../../source/state_modules/daily_sleep.c" />
@@ -292,7 +295,7 @@
     <configuration
       Name="Release"
       arm_linker_stack_size="16384"
-      c_preprocessor_definitions="NRF_LOG_BACKEND_RTT_ENABLED=0;NRF_LOG_ENABLED=0;FDS_VIRTUAL_PAGES=150;FDS_VIRTUAL_PAGES_RESERVED=3"
+      c_preprocessor_definitions="PS_BP_EXPERIMENT;NRF_LOG_BACKEND_RTT_ENABLED=0;NRF_LOG_ENABLED=0;FDS_VIRTUAL_PAGES=150;FDS_VIRTUAL_PAGES_RESERVED=3"
       gcc_optimization_level="Level 2 balanced"
       post_build_command="python ..\..\postSES.py" />
     <configuration
