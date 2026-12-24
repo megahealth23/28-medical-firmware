@@ -44,6 +44,7 @@
 NRF_BLE_GATT_DEF(m_gatt); /**< GATT module instance. */
 
 BLE_ADVERTISING_DEF(m_advertising); /**< Advertising module instance. */
+static volatile bool m_adv_running = false;
 BLE_RING_DEF(m_ring);
 BLE_AUX_DEF(m_aux);
 
@@ -407,6 +408,7 @@ static void on_adv_evt(ble_adv_evt_t ble_adv_evt) {
 
   switch (ble_adv_evt) {
   case BLE_ADV_EVT_FAST:
+    m_adv_running = true;
     // NRF_LOG_INFO("Fast advertising.");
     break;
   case BLE_ADV_EVT_SLOW:
@@ -414,6 +416,7 @@ static void on_adv_evt(ble_adv_evt_t ble_adv_evt) {
     break;
 
   case BLE_ADV_EVT_IDLE:
+    m_adv_running = false;
     // sleep_mode_enter();
     break;
 
@@ -453,8 +456,10 @@ typedef enum BLE_GAP_TX_POWER_ROLES eRoles;
 
 static void tx_power_set(eRoles r, int power) {
   ret_code_t err_code;
-  err_code = sd_ble_gap_tx_power_set(r /*BLE_GAP_TX_POWER_ROLE_ADV , BLE_GAP_TX_POWER_ROLE_CONN*/,
-      m_advertising.adv_handle, power);
+  if(r == BLE_GAP_TX_POWER_ROLE_CONN)
+    sd_ble_gap_tx_power_set(r, m_conn_handle, power);
+  else
+    sd_ble_gap_tx_power_set(r, m_advertising.adv_handle, power);
   //APP_ERROR_CHECK(err_code);
 }
 
@@ -486,6 +491,7 @@ static void ble_evt_handler(ble_evt_t const *p_ble_evt, void *p_context) {
     case BLE_GAP_EVT_CONNECTED:{
         NRF_LOG_INFO("Connected.");
         m_conn_handle = p_ble_evt->evt.gap_evt.conn_handle;
+        m_adv_running = false;
         tx_power_set(BLE_GAP_TX_POWER_ROLE_CONN, RADIO_TX_POWER);
         set_phy_2mbps(p_ble_evt->evt.gap_evt.conn_handle);
 
@@ -704,11 +710,12 @@ void AdvUpdate() {
 
     ret_code_t rslt;
     extern productMacSn pms;
-    static ble_advertising_t *pBleAdv = &m_advertising;
     static uint8_t adv_mac_sn[ADV_IND_MAC_LEN+ADV_IND_SN_LEN+ADV_IND_MODE_LEN] = {0};
     ble_advertising_init_t init;
     static uint8_t scanrsp_manuf_data_data[ADV_RSP_DATA_LEN] = {0};
     static uint8_array_t scanrsp_manuf_data_array;
+    static uint8_t adv_data_buf[BLE_GAP_ADV_SET_DATA_SIZE_MAX];
+    static uint8_t scan_rsp_buf[BLE_GAP_ADV_SET_DATA_SIZE_MAX];
 
 
 
@@ -746,9 +753,6 @@ void AdvUpdate() {
     adv_scanrsp_manuf_data.data = scanrsp_manuf_data_array;
 /******Advertising Scan Response Manufacturer Data Set****************/
 
-    if (m_advertising.initialized == true)
-        sd_ble_gap_adv_stop(m_advertising.adv_handle);
-
     memset(&init, 0, sizeof(init));
     init.advdata.name_type = BLE_ADVDATA_FULL_NAME;
     init.advdata.include_appearance = false;
@@ -764,14 +768,39 @@ void AdvUpdate() {
     init.srdata.p_manuf_specific_data = &adv_scanrsp_manuf_data;
     init.evt_handler = on_adv_evt;
 
-    m_advertising.adv_data.adv_data.len = BLE_GAP_ADV_SET_DATA_SIZE_MAX;
-    rslt = ble_advertising_init(&m_advertising, &init);
-    APP_ERROR_CHECK(rslt);
+    if (!m_advertising.initialized) {
+        rslt = ble_advertising_init(&m_advertising, &init);
+        APP_ERROR_CHECK(rslt);
+        ble_advertising_conn_cfg_tag_set(&m_advertising, APP_BLE_CONN_CFG_TAG);
+    } else {
+        // Encode into the inactive buffers while the SoftDevice uses the current ones.
+        ble_gap_adv_data_t new_data;
+        if (m_advertising.adv_data.adv_data.p_data == adv_data_buf) {
+            new_data.adv_data.p_data = m_advertising.enc_advdata;
+            new_data.scan_rsp_data.p_data = m_advertising.enc_scan_rsp_data;
+        } else {
+            new_data.adv_data.p_data = adv_data_buf;
+            new_data.scan_rsp_data.p_data = scan_rsp_buf;
+        }
+        new_data.adv_data.len = BLE_GAP_ADV_SET_DATA_SIZE_MAX;
+        new_data.scan_rsp_data.len = BLE_GAP_ADV_SET_DATA_SIZE_MAX;
 
-    ble_advertising_conn_cfg_tag_set(&m_advertising, APP_BLE_CONN_CFG_TAG);
+        rslt = ble_advdata_encode(&init.advdata, new_data.adv_data.p_data,
+                                 &new_data.adv_data.len);
+        APP_ERROR_CHECK(rslt);
+        rslt = ble_advdata_encode(&init.srdata, new_data.scan_rsp_data.p_data,
+                                 &new_data.scan_rsp_data.len);
+        APP_ERROR_CHECK(rslt);
+        rslt = ble_advertising_advdata_update(&m_advertising, &new_data, true);
+        APP_ERROR_CHECK(rslt);
+    }
 
-    rslt = ble_advertising_start(&m_advertising, BLE_ADV_MODE_FAST);
-    APP_ERROR_CHECK(rslt);
+    // The SDK normally restarts advertising after disconnection. Restart here
+    // only if advertising has not started or was explicitly stopped.
+    if (!m_adv_running && m_conn_handle == BLE_CONN_HANDLE_INVALID && !bStopAdv && !air_plane_mode) {
+        rslt = ble_advertising_start(&m_advertising, BLE_ADV_MODE_FAST);
+        APP_ERROR_CHECK(rslt);
+    }
 
 }
 
@@ -793,10 +822,11 @@ bool is_adv_stoped(){
 }
 
 void advertising_stop() {
-    ret_code_t rslt;
+    ret_code_t rslt = NRF_SUCCESS;
     if (m_advertising.initialized == true)
         rslt = sd_ble_gap_adv_stop(m_advertising.adv_handle);
     bStopAdv = true;
+    m_adv_running = false;
     NRF_LOG_INFO("sd_ble_gap_adv_stop=%d", rslt);
 }
 

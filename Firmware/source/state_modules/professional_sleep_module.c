@@ -39,6 +39,8 @@ static void ps_bp_process_fifo(const struct afe4900_sensor_data *frames, int16_t
 
     ps_bp_probe.sbp = sbp;
     ps_bp_probe.dbp = dbp;
+
+    printf("sbp: %d --- dbp: %d\n", sbp, dbp);
 }
 #endif
 
