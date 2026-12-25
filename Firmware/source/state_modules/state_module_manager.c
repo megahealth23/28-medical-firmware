@@ -337,6 +337,8 @@ void state_modules_SYS_process(void *pMsg){
                 uint8_t module = (evt & 0x0000FF00) >> 8;
                 uint8_t end_type = (evt & 0x000000FF);
                 state_modules_switch(module, end_type);
+            }else if(sub_evt == SYS_REPORT_NEXT){
+                report_send_next();
             }else if(sub_evt == SYS_DEL_REPORT){
                 uint16_t report_id = (evt & 0x0000FFFF);
                 remove_report_and_resume(report_id);
@@ -558,8 +560,7 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
             *((uint16_t*)(&out[3])) = *((uint16_t*)(&pR[3]));
             uint16_t report_id = *((uint16_t*)(&pR[3]));
             NRF_LOG_INFO("APP_GET_REPORT_BLOCK_CNT report id %d", report_id);
-            //uint16_t block_cnt = report_start_read_file(report_id);
-            uint16_t block_cnt = extflash_start_read_file(report_id);
+            uint16_t block_cnt = report_start_read_file(report_id);
             if(block_cnt <= 0){
                 rStatus = REPORT_IS_NULL;
                 break;
@@ -602,11 +603,6 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
             NRF_LOG_INFO("APP_DELETE_REPORT report id %d", report_id);
             
             try_remove_report(report_id);
-            //FLASH_L();
-            //spi_uninit();
-            //if(report_remove(report_id) != NRF_SUCCESS){
-            //    rStatus = REPORT_BLOCK_ERR;
-            //}
         }
         break;
         case APP_SET_TIME_CMD: {// set time

@@ -60,14 +60,7 @@ bool CHARG_process_ble(uint8_t *pR, uint8_t *out){
         }
         break;
         case APP_FLASH_CHECK:{
-            //rStatus = CMD_NO_RETURN;
-            *((uint16_t*)(&out[0])) = *((uint16_t*)(&pR[0]));
-            *((uint16_t*)(&out[3])) = *((uint16_t*)(&pR[3]));
-            *((uint16_t*)(&out[5])) = *((uint16_t*)(&pR[5]));
-            uint16_t block = *((uint16_t*)(&pR[3]));
-            uint16_t* badpage = (uint16_t*)(&out[5]);
-            *badpage = extflash_compare_block(block);
-            NRF_LOG_INFO("0x25:APP_FLASH_CHECK block %d, badpage %d", block, *badpage);
+            rStatus = MODULE_NOT_ALLOW;
         }
         break;
         default:

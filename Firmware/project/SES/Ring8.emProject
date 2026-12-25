@@ -73,8 +73,6 @@
         <file file_name="../../source/flash/fds_manager.c" />
         <file file_name="../../source/flash/fds_manager.h" />
         <file file_name="../../source/flash/reports_def.h" />
-        <file file_name="../../source/flash/ext_flash.c" />
-        <file file_name="../../source/flash/ext_flash.h" />
       </folder>
       <folder Name="Source">
         <file file_name="../../source/ring_bsp.c" />

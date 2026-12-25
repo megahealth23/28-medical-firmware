@@ -64,12 +64,6 @@ ret_code_t PS_init(){
     PPG_board_power_on();
     bool r;
 
-//check flash id
-    r = extflash_chip_ok();
-    if (r == false) {
-        NRF_LOG_INFO("EXT_FLASH id ERROR. \n");
-        return STATE_MODULE_EXT_FLASH_ERROR;
-    }
 
     r = acc_start(IMU_SPO2);
     if (r == false) {
@@ -124,9 +118,10 @@ void PS_uninit(E_REPORT_END_TYPE e_end){
     if(!tmp_stop(RING_INSIDE_TMP117))
         NRF_LOG_INFO("tmp_stop FAILED. \n");
     uint16_t report_id;
-    if(report_sec_stop(e_report_professional_sleep, e_end, &report_id) != NRF_SUCCESS)
+    if(report_sec_stop(e_report_professional_sleep, e_end, &report_id) != NRF_SUCCESS){
         NRF_LOG_INFO("report_sec_stop FAILED. \n");
-    clear_monitor_report_ram();    
+        clear_monitor_report_ram();
+    }
 
     base_module_uninit();
 }

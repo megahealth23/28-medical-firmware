@@ -39,6 +39,7 @@ extern "C"
 #define     SYS_UPDATE_NI_FLASH 3
 #define     SYS_UPDATE_NI_FLASH_LOCAL 4
 #define     SYS_SWITCH_MODULE   5
+#define     SYS_REPORT_NEXT     8
 #define     SYS_DEL_REPORT      6
 #define     SYS_BLE_CONNECT     7
 /************** SYS *********************/

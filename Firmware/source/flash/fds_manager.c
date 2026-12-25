@@ -140,7 +140,7 @@ ret_code_t fds_m_write(uint8_t* data, uint32_t length, uint16_t file_id, uint16_
     _record.data.p_data = data;
     uint32_t _len = _word_len(length);
     _record.data.length_words = _len;
-    // Keep the previous directory valid until its replacement is committed.
+    // Keep the previous record valid until its replacement is committed.
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         fds_status = e_fds_writing;
         ret_code_t ret = found == FDS_SUCCESS
@@ -230,17 +230,17 @@ ret_code_t fds_m_gc(){
 uint16_t fds_file_last_key(uint16_t file_id){
     uint16_t key = 0;
 
-    while(++key){
-        wait_for_fds_ready();
-        fds_record_desc_t _desc = {0};
-        fds_find_token_t _token = {0};
-        ret_code_t ret = fds_record_find(file_id, key, &_desc, &_token);
-        if(ret != NRF_SUCCESS){
-            key--;
-            break;
-        }
+    fds_record_desc_t desc = {0};
+    fds_find_token_t token = {0};
+    wait_for_fds_ready();
+    while (fds_record_find_in_file(file_id, &desc, &token) == FDS_SUCCESS) {
+        fds_flash_record_t record;
+        if (fds_record_open(&desc, &record) != FDS_SUCCESS)
+            return 0;
+        if (record.p_header->record_key > key)
+            key = record.p_header->record_key;
+        fds_record_close(&desc);
     }
-
     return key;
 }
 

@@ -7,29 +7,32 @@
 #include "reports_def.h"
 
 
-/**@brief Function for initialize reports module.
+/**@brief Initialize the reports module after FDS initialization.
  *
- * The function initialize FDS, gc FDS files
+ * Rebuild the report list from FDS headers and flush pending data
+ * retained across a reset when the stored record keys still match.
  *
- * @retval     E_REPORT_RESULT_CODE         
+ * @retval FDS_SUCCESS  No pending write failed.
+ * @return Error code if a pending block could not be saved.
  */
-ret_code_t report_init();
+ret_code_t report_init(void);
 
-/**@brief Function for start get a report
+/**@brief Load the next pending report block from the system task.
  *
- * The function get report data from report which id is report_id, data length is length,
- * if report is exist.
- * if report data length is less than length, only copy data full size.
- * reports module record this report and current read position, use report_get_continue to get remaind data.
- *
- * @param[in]       report_id           report id for get.
- * @param[out]      data                memory for write data.
- * @param[in-out]   length              in . data memory length.
- *                                      out . write data length.
- *
- * @retval     E_REPORT_RESULT_CODE         
+ * Called for SYS_REPORT_NEXT to keep FDS reads out of the timer interrupt.
  */
+void report_send_next(void);
 
+/**@brief Start reading a report and reset the previous transfer.
+ *
+ * Select the report for subsequent calls to report_start_read_block().
+ * Blocks are ordered by report header, second-by-second data, then HRV data.
+ *
+ * @param[in] report_id  ID of the report to read (1 to 255).
+ *
+ * @return Total number of BLE blocks, including the report header,
+ *         or zero if the report is unavailable.
+ */
 uint16_t report_start_read_file(uint16_t report_id);
 ret_code_t report_start_read_block(uint16_t report_id, uint16_t report_key, uint16_t* pLen, uint16_t* pCrc);
 //void report_read_block_buff(uint8_t* pData, uint32_t* len);

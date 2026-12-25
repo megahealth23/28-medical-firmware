@@ -90,10 +90,10 @@ typedef struct {
 
     uint32_t cur_module_start_time; //4
 
-    uint32_t last_sec_report_offset;   //4
+    uint32_t last_sec_report_key;   //4
     uint16_t reserve10;//for align    //2
 
-    uint32_t last_hrv_report_offset;   //4
+    uint32_t last_hrv_report_key;   //4
     uint16_t reserve7;//for align    //2
 
     uint8_t sec_report_ids[32]; //32
