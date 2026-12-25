@@ -169,20 +169,13 @@
         <file file_name="../../source/state_modules/state_module.h" />
         <file file_name="../../source/state_modules/charging_module.c" />
         <file file_name="../../source/state_modules/daily_active.c" />
-        <file file_name="../../source/state_modules/exercise_module.c" />
         <file file_name="../../source/state_modules/idle_module.c" />
         <file file_name="../../source/state_modules/professional_sleep_module.c" />
         <file file_name="../../source/algorithm/bp/mega_bp_step_trimmed.c">
           <configuration Name="Common" gcc_optimization_level="Level 2 for size" />
         </file>
-        <file file_name="../../source/state_modules/pysical_active_module.c" />
-        <file file_name="../../source/state_modules/real_time_module.c" />
-        <file file_name="../../source/state_modules/daily_sleep.c" />
         <file file_name="../../source/state_modules/low_power.c" />
         <file file_name="../../source/state_modules/base_module.c" />
-        <file file_name="../../source/state_modules/stress_module.c" />
-        <file file_name="../../source/state_modules/low_power_sleep.c" />
-        <file file_name="../../source/state_modules/blood_pressure.c" />
       </folder>
       <folder Name="steps_statistics">
         <file file_name="../../source/steps_statistics/steps_statistics.h" />

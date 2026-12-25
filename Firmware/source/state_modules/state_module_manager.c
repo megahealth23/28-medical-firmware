@@ -24,20 +24,12 @@ typedef struct st_state_module{
     state_module_set_adv_data set_adv_data;
 } ST_STATE_MODULE;
 
-static char const *state_str[] =
-{
-    "e_IDLE",
-    "e_LP",                         //low power
-    "e_CHARG",                      //charging
-    "e_PA",                         //pysical active
-    "e_PS",                         //professional sleep
-    "e_EXER",                       //exercise
-    "e_DS",                         //daily sleep
-    "e_DAILY",                      //daily active
-    "e_REAL",                       //real time
-    "e_STRESS",                     //test stress
-    "e_LPS",                        //low power sleep
-    "e_BP",                         //blood pressure
+static char const * const state_str[] = {
+    [e_IDLE] = "e_IDLE",
+    [e_LP] = "e_LP",
+    [e_CHARG] = "e_CHARG",
+    [e_PS] = "e_PS",
+    [e_DAILY] = "e_DAILY",
 };
 
 static const uint32_t s_system_ship_evt = SYS_SHIP << 24;
@@ -75,15 +67,8 @@ ret_code_t set_current_module(E_STATE_MODULE e_module){
         CASE_STATE_MODULE(IDLE);
         CASE_STATE_MODULE(LP);
         CASE_STATE_MODULE(CHARG);
-        //CASE_STATE_MODULE(PA);
         CASE_STATE_MODULE(PS);
-        //CASE_STATE_MODULE(DS);
-        CASE_STATE_MODULE(EXER);
         CASE_STATE_MODULE(DAILY);
-        CASE_STATE_MODULE(REAL);
-        //CASE_STATE_MODULE(STRESS);
-        //CASE_STATE_MODULE(LPS);
-        //CASE_STATE_MODULE(BP);
         default:
             CLEAR_STATE_MODULE();
             return STATE_MODULE_STATE_INVALID;
@@ -345,13 +330,7 @@ void state_modules_SYS_process(void *pMsg){
 
     switch(base_evt){
         case SYS_MODULE:
-            if(sub_evt == SYS_BLE_DISCONNECT){
-                set_rt_en(false);
-                //if(s_state_module.module_type != NULL){
-                //    if(s_state_module.module_type() == e_STRESS)
-                //        state_modules_switch(e_DAILY, e_report_end_by_user);
-                //}
-            }else if(sub_evt == SYS_UPDATE_NI_FLASH){
+            if(sub_evt == SYS_UPDATE_NI_FLASH){
                 update_NI_flash();
             }else if(sub_evt == SYS_UPDATE_NI_FLASH_LOCAL){
                 update_NI_flash_local();
@@ -507,7 +486,6 @@ void try_remove_report(uint16_t report_id){
     taskPush(&evt, false);
 }
 
-extern uint8_t sub_exercise_type;
 bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
     if(s_state_module.process_ble != NULL){
         if(s_state_module.process_ble(pR, out))
@@ -524,36 +502,23 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 break;
             }
             e_module = e_PS;
-            //e_module = e_DS;
             if(switch_module(e_module, e_report_end_by_user) == false)
                 rStatus = MODULE_NOT_ALLOW;
         break;
         case APP_SET_SPORT_CMD:
-            if(!is_module_start || s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
-                rStatus = MODULE_NOT_ALLOW;
-                break;
-            }
-            if(s_state_module.module_type() == e_EXER){
-                break;
-            }
-            e_module = e_EXER;
-            NIramCfg.cur_sub_module = pR[3];
-            out[3] = NIramCfg.cur_sub_module;
-            if(switch_module(e_module, e_report_end_by_user) == false)
-                rStatus = MODULE_NOT_ALLOW;
+        case APP_SET_STRESS_CMD:
+        case APP_SET_AUTO_STRESS_CMD:
+        case RING_STOP_STRESS_CMD:
+        case APP_START_BP_CMD:
+        case APP_GET_RT_DATA_CMD:
+            rStatus = MODULE_NOT_ALLOW;
         break;
         case APP_SET_DAILY_CMD:
             if(!is_module_start || s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
                 rStatus = MODULE_NOT_ALLOW;
                 break;
             }
-            //if(get_rt_en() == true){
-            //    e_module = e_REAL;
-            //}else{
-                e_module = e_DAILY;
-                NRF_LOG_INFO("APP_SET_DAILY_CMD: e_module = e_DAILY");
-            //}
-
+            e_module = e_DAILY;
             out[3] = get_current_sec_report_id();
             if(switch_module(e_module, e_report_end_by_user))
                 rStatus = MODULE_NOT_ALLOW;
@@ -564,8 +529,7 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 break;
             }
 
-            if(s_state_module.module_type() == e_PS || 
-            s_state_module.module_type() == e_EXER){
+            if(s_state_module.module_type() == e_PS){
                 rStatus = MODULE_NOT_ALLOW;
                 break;
             }
@@ -657,24 +621,6 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
         case APP_GET_TIME_CMD:
             rStatus = app_get_time(pR, &out[3]);
         break;
-        case APP_GET_RT_DATA_CMD:{
-            uint8_t v = pR[3];              // 0,1 Normal start or stop;  2,3 DirectControl start or stop.
-            if (v == 0 || v == 2) { // start realtime data.
-                set_rt_en(true);
-                //if(s_state_module.module_type != NULL){
-                //    if(/*s_state_module.module_type() == e_DAILY || */s_state_module.module_type() == e_DS)
-                //        if(switch_module(e_REAL, e_report_end_by_user)== false)
-                //            rStatus = MODULE_NOT_ALLOW;
-                //}
-            } else if (v == 1 || v == 3) { // stop
-                set_rt_en(false);
-                //if(s_state_module.module_type() == e_REAL)
-                //    switch_module(e_DAILY, e_report_end_by_user);
-            } else {
-              rStatus = PARAM_NOT_RESOLVE;
-            }
-        }
-        break;
         //case APP_KEEPALIVE_CMD:
         //    out[3] = get_batt_vol_percent();
         //    //out[3] = get_batt_vol();
@@ -689,9 +635,6 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
         break;
         case APP_SET_AUTO_MONITOR_CMD: 
             set_auto_sleep(&pR[3]);
-        break;
-        case APP_SET_AUTO_STRESS_CMD:
-            set_auto_stress(&pR[3]);
         break;
         case APP_SET_DEVICE_SHIP:{
             sEvent evt = { SYS_QID, &s_system_ship_evt};
@@ -709,29 +652,6 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
         case APP_SET_CHIP_ICHG_CTRL_0X82:{ 
             set_chip_ichg_ctrl(0x82);
         }
-        break;
-        case APP_SET_STRESS_CMD:{
-            //if(s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
-            //    rStatus = MODULE_NOT_ALLOW;
-            //    break;
-            //}
-            //e_module = e_STRESS;
-            //if(switch_module(e_module, e_report_end_by_user) == false)
-            //    rStatus = MODULE_NOT_ALLOW;
-        }
-        break;
-        case APP_START_BP_CMD:{
-            //if(s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
-            //    rStatus = MODULE_NOT_ALLOW;
-            //    break;
-            //}
-            //e_module = e_BP;
-            //if(switch_module(e_module, e_report_end_by_user) == false)
-            //    rStatus = MODULE_NOT_ALLOW;
-        }
-        break;
-        case RING_STOP_STRESS_CMD:
-            rStatus = CMD_NO_RETURN;
         break;
         case APP_SET_LOW_POWER_CMD:{
             set_high_precision_mark(&pR[3]);

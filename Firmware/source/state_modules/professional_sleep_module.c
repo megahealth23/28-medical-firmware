@@ -194,10 +194,6 @@ void PS_process_sys(void *pMsg){
                 }
             }
 
-            //if(connect_crtl.isPaired == true && get_rt_en() == true)
-            //    sendMonitorData(e_PS);
-
-            
             //UTCTime _now = UTC_getClock();
             //if(_now % (30) == 0){
             //    ASSERT(1==2);
