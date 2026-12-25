@@ -1,10 +1,14 @@
 #include "state_module.h"
+#include "peripheral/peripherals.h"
+#include "ble_service.h"
 
 
 ret_code_t IDLE_init(){
 
+    NIramCfg.cur_module = e_IDLE;
+    NIramCfg.cur_module_start_time = UTC_getClock();
     peripherals_power_off_without_power();
-    acc_start(IMU_POWEROFF);
+    advertising_start(false);
     return STATE_MODULE_SUCCESS;
 }
 

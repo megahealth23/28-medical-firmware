@@ -1,19 +1,17 @@
 #include "state_module.h"
+#include "ring_utc.h"
 #include "ring_afe.h"
 #include "DataProcSPO2.h"
 
 
 ret_code_t LP_init(){
     NIramCfg.cur_module = e_LP;
-    ret_code_t ret = base_module_init();
-    if(ret != STATE_MODULE_SUCCESS)
-        return ret;
-
+    NIramCfg.cur_module_start_time = UTC_getClock();
     peripherals_power_off_4_lp();
     acc_start(IMU_POWEROFF);
     acc_stop();
     //advertising_stop();
-    return ret;
+    return STATE_MODULE_SUCCESS;
 }
 
 void LP_uninit(E_REPORT_END_TYPE e_end){

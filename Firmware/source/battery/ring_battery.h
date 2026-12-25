@@ -78,6 +78,8 @@ extern volatile struct battery_st battery_manager;
 void  update_battery_uptime(uint8_t tick_step);
 uint32_t get_battery_uptime(void);
 
+uint8_t get_batt_power_status(void);
+uint8_t get_batt_vol_percent(void);
 void battery_init(void);
 void battery_start_check(void);
 void battery_uninit(void);

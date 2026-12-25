@@ -10,7 +10,6 @@ APP_TIMER_DEF(m_chgchip_timer_id);
 
 struct chgchip_signal_s chgchip_signal;
 static int charging_times;
-static int not_charg_times;
 
 DEF_CHARG_CHIP(bq21080);
 static ring_chgchip_mode_t cur_chgchip_mode = RING_CHGCHIP_NONE_MODE;
@@ -63,7 +62,6 @@ bool chgchip_init(void){
         return true;
 
     charging_times = 0;
-    not_charg_times = 0;
     i2c_init();
     NEW_CHARG_CHIP(bq21080);
     int8_t rslt = _chip.init(&_chip);
@@ -128,22 +126,14 @@ void update_batteryInfo_isr(void)
         return;
     }
 
-    if(charging_times > 0){
+    if(charging_times > 0 && status != e_no_charg){
         NRF_LOG_INFO("charging_times is %d, now is %d, interval is %d", charging_times, UTC_getClock(), UTC_getClock() - charging_times);
         if(UTC_getClock() - charging_times > 60 && isBLEconnected() == false)
             request_sys_reset();
     }
 
-    if(not_charg_times > 0){
-        if(UTC_getClock() - not_charg_times > 5 && batt_vol_percent >= 10){
-            switch_module(e_PS, e_report_end_by_charging);
-            not_charg_times = 0;
-        }
-    }
-    
     if(_chip.charg_status != status){
         if(status == e_charging || status == e_charg_done){
-            not_charg_times = 0;
             switch_module(e_CHARG, e_report_end_by_charging);
             if(_chip.charg_status == e_no_charg){
                 charging_times = UTC_getClock();
@@ -152,7 +142,6 @@ void update_batteryInfo_isr(void)
         }else{
             charging_times = 0;
             if(_chip.charg_status == e_charging || _chip.charg_status == e_charg_done){
-                not_charg_times = UTC_getClock();
                 chgchip_set_sys_reg();
                 set_NI_ram_charging_start(0, 0);
             }

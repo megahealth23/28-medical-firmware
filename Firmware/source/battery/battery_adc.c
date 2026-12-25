@@ -44,6 +44,11 @@ nrf_saadc_value_t batt_adc_value = 0;
 uint8_t batt_vol_percent = 0;
 float batt_vol = BATT_VOL_MAX; //max voltage set is 4.5V
 static uint8_t sampletimes = 0;
+static volatile bool sample_ready;
+
+bool battery_sample_ready(void) {
+    return sample_ready;
+}
 
 static void saadc_init(void);
 
@@ -305,6 +310,7 @@ void saadc_callback(nrf_drv_saadc_evt_t const *p_event) {
       //  batt_vol = CONVERT_ADC_2_VOL(batt_adc_value);
     }
 
+     sample_ready = true;
      sampletimes = 0; //start
      if (!device_is_oncharger()) {                                       // no charging
               err_code = app_timer_start(m_saadc_timer_id, SAADC_UNCHARGE_WAIT_INTERVAL, NULL); //ADC sample interval
@@ -377,6 +383,7 @@ static void saadc_init(void) {
 void saadc_run(bool create_timer) {
   uint32_t err_code;
   if (create_timer) {
+    sample_ready = false;
     //rtc_config();	//Configure RTC. The RTC will generate periodic interrupts. Requires 32kHz clock to operate.
     err_code = app_timer_create(&m_saadc_timer_id,
         APP_TIMER_MODE_SINGLE_SHOT,

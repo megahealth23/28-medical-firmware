@@ -26,7 +26,8 @@ char const *fds_err_str[] =
 };
 
 static fds_m_handler s_handler = NULL;
-static E_FDS_STATUS fds_status = e_fds_no_init;
+static volatile ret_code_t last_result;
+static volatile E_FDS_STATUS fds_status = e_fds_no_init;
 static void fds_evt_handler(fds_evt_t const *p_evt) {
     switch (p_evt->id) {
         case FDS_EVT_INIT:{
@@ -60,6 +61,7 @@ static void fds_evt_handler(fds_evt_t const *p_evt) {
     if(s_handler != NULL)
         s_handler(p_evt);
 
+    last_result = p_evt->result;
     fds_status = e_fds_idle;
 }
 
@@ -91,9 +93,8 @@ ret_code_t fds_m_init(void) {
 
     NRF_LOG_INFO("Reading flash usage statistics...");
 
-    fds_status = e_fds_gcing;
-    fds_gc();
-    wait_for_fds_ready();
+    rc = fds_m_gc();
+    APP_ERROR_CHECK(rc);
 
     fds_stat_t stat = {0};
 
@@ -129,28 +130,34 @@ ret_code_t fds_m_write(uint8_t* data, uint32_t length, uint16_t file_id, uint16_
     fds_record_desc_t _desc = {0};
     fds_find_token_t _token = {0};
 
-    if(fds_record_find(file_id, key, &_desc, &_token) == NRF_SUCCESS){
-        fds_status = e_fds_deleting;
-        fds_record_delete(&_desc);
-        wait_for_fds_ready();
-    }
+    ret_code_t found = fds_record_find(file_id, key, &_desc, &_token);
+    if (found != FDS_SUCCESS && found != FDS_ERR_NOT_FOUND)
+        return found;
 
-    fds_status = e_fds_writing;
     fds_record_t _record;
     _record.file_id = file_id;
     _record.key = key;
     _record.data.p_data = data;
     uint32_t _len = _word_len(length);
     _record.data.length_words = _len;
-    ret_code_t ret = fds_record_write(&_desc, &_record);
-    if(ret != FDS_SUCCESS){
+    // Keep the previous directory valid until its replacement is committed.
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        fds_status = e_fds_writing;
+        ret_code_t ret = found == FDS_SUCCESS
+            ? fds_record_update(&_desc, &_record)
+            : fds_record_write(&_desc, &_record);
+        if (ret == FDS_SUCCESS) {
+            wait_for_fds_ready();
+            return last_result;
+        }
         fds_status = e_fds_idle;
-        NRF_LOG_INFO("fds_m_write result (%s)", fds_err_str[ret]);
-        return ret;
+        if (ret != FDS_ERR_NO_SPACE_IN_FLASH || attempt != 0)
+            return ret;
+        ret = fds_m_gc();
+        if (ret != FDS_SUCCESS)
+            return ret;
     }
-
-    wait_for_fds_ready();
-    return FDS_SUCCESS;
+    return FDS_ERR_NO_SPACE_IN_FLASH;
 }
 
 ret_code_t fds_m_del_file(uint16_t file_id){
@@ -166,7 +173,7 @@ ret_code_t fds_m_del_file(uint16_t file_id){
     }
 
     wait_for_fds_ready();
-    return FDS_SUCCESS;
+    return last_result;
 }
 
 ret_code_t fds_m_read(uint16_t file_id, uint16_t key, uint8_t* pData, uint32_t* pLength){
@@ -216,7 +223,8 @@ ret_code_t fds_m_gc(){
         return ret;
     }
 
-    return FDS_SUCCESS;
+    wait_for_fds_ready();
+    return last_result;
 }
 
 uint16_t fds_file_last_key(uint16_t file_id){

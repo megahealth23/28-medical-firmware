@@ -18,6 +18,8 @@ extern "C"
 #endif  
 
 
+bool battery_sample_ready(void);
+
 //#define USE_SAADC_TRACE
 
 //#define ADC_MAX_SAMPLE			3800

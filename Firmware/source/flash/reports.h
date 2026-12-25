@@ -42,6 +42,7 @@ void clear_monitor_report_ram();
 void clear_daily_report_ram();
 void report_start_sync_block();
 bool is_flash_full();
+bool report_storage_full(void);
 ret_code_t report_push_data_daily(uint8_t hr, uint8_t temp, uint8_t acc, uint8_t spo2, uint16_t step, uint8_t eletric);
 ret_code_t report_push_data_daily_hrv(uint8_t* rr, uint16_t length, E_REPORT_TYPE type);
 ret_code_t report_daily_stop(E_REPORT_END_TYPE end_type);

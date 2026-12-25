@@ -116,11 +116,28 @@ extern RingInfo_t gRIval;
 extern NIRAM_t NIramCfg;
 extern ST_NI_FLASH_DATA g_NI_flash;
 
+static bool directory_changed;
+
 bool is_flash_full(){
     uint16_t free = fds_m_free_space();
     
     NRF_LOG_INFO("is_flash_full free = %d", free);
     return free > 2046 ? false:true;
+}
+
+// Check only after a directory write, not on every sample.
+bool report_storage_full(void){
+    if (!directory_changed)
+        return false;
+    directory_changed = false;
+    return is_flash_full() && (fds_m_gc() != FDS_SUCCESS || is_flash_full());
+}
+
+static ret_code_t write_directory(uint16_t file_id, const ST_REPORT_DIRC *dir){
+    uint32_t words[(sizeof(*dir) + 3) / 4] = {0};
+    memcpy(words, dir, sizeof(*dir));
+    directory_changed = true;
+    return fds_m_write((uint8_t *)words, sizeof(*dir), file_id, REPORT_DIRC_KEY);
 }
 
 //bool is_extflash_full(){
@@ -268,7 +285,7 @@ ret_code_t save_report_buff(E_REPORT_TYPE type, E_REPORT_DATA_TYPE data_type){
         default:
             break;
     }
-    fds_m_write(&dirc, sizeof(dirc), file_id, REPORT_DIRC_KEY);
+    ret = write_directory(file_id, &dirc);
     NRF_LOG_INFO("save_report_buff file offset:%d, dirc:%d, %d\r\n", *file_offset,dirc.sec_file_offset,dirc.hrv_file_offset);
 
     memset(buff, 0, sizeof(ST_REPORT_BUFF));
@@ -742,13 +759,15 @@ ret_code_t report_sec_stop(E_REPORT_TYPE type, E_REPORT_END_TYPE end_type, uint1
     uint32_t len = sizeof(ST_REPORT_DIRC);
     ret_code_t ret = fds_m_read(NIramCfg.cur_sec_report_id, REPORT_DIRC_KEY, &dirc, &len);
 
+    if (ret != FDS_SUCCESS)
+        return ret;
     dirc.stop_type = end_type;
-    ret = fds_m_write(&dirc, len, NIramCfg.cur_sec_report_id, REPORT_DIRC_KEY);
+    ret = write_directory(NIramCfg.cur_sec_report_id, &dirc);
 
     *report_id = NIramCfg.cur_sec_report_id;
     clear_monitor_report_ram();
 
-    return FDS_SUCCESS;
+    return ret;
 }
 
 //ret_code_t report_daily_save(){

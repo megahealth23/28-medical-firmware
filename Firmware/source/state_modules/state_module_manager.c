@@ -3,7 +3,7 @@
 #include "state_module.h"
 #include "mTask.h"
 #include "nrf_dfu.h"
-#include "battery_chgchip.h"
+#include "ring_battery.h"
 #include "fds_manager.h"
 #include "nrf_log.h"
 
@@ -72,7 +72,7 @@ static ST_STATE_MODULE s_state_module = {0};
     
 ret_code_t set_current_module(E_STATE_MODULE e_module){
     switch(e_module){
-        //CASE_STATE_MODULE(IDLE);
+        CASE_STATE_MODULE(IDLE);
         CASE_STATE_MODULE(LP);
         CASE_STATE_MODULE(CHARG);
         //CASE_STATE_MODULE(PA);
@@ -93,24 +93,48 @@ ret_code_t set_current_module(E_STATE_MODULE e_module){
 }
 
 static bool is_module_start = false;
-ret_code_t module_run(E_STATE_MODULE module){
-    peripherals_check_init();
-    afeFifoRdyinit(); //afe int init
+static bool waiting_for_space;
+static uint8_t unplug_seconds;
+static uint8_t retry_seconds;
+static uint8_t retry_count;
+static E_STATE_MODULE retry_module;
+static volatile ret_code_t last_init_error;
 
-    if(is_module_start == true)
-        return STATE_MODULE_STATE_INVALID;
+#define MODULE_RETRY_DELAY_SEC 5
+#define MODULE_MAX_RETRIES 3
 
-    ret_code_t ret = STATE_MODULE_SUCCESS;
-    ret = set_current_module(module);
-    if(ret != STATE_MODULE_SUCCESS)
-        return ret;
+static ret_code_t start_module(E_STATE_MODULE module, bool retry){
+    if (!retry)
+        retry_count = 0;
+    retry_seconds = 0;
+    unplug_seconds = 0;
+    waiting_for_space = false;
 
-    ret = s_state_module.init();
-    if(ret != STATE_MODULE_SUCCESS)
-        return ret;
+    ret_code_t ret = set_current_module(module);
+    if (ret == STATE_MODULE_SUCCESS)
+        ret = s_state_module.init();
 
+    if (ret != STATE_MODULE_SUCCESS) {
+        last_init_error = ret;
+        NRF_LOG_ERROR("Module %u init failed: %u", module, ret);
+        waiting_for_space = ret == STATE_MODULE_FLASH_FULL && module == e_PS;
+        if (ret != STATE_MODULE_FLASH_FULL && ret != STATE_MODULE_STATE_INVALID &&
+            retry_count < MODULE_MAX_RETRIES) {
+            retry_module = module;
+            retry_seconds = MODULE_RETRY_DELAY_SEC;
+        }
+        // IDLE shuts down partially started sensors without finalizing a failed session.
+        set_current_module(e_IDLE);
+        IDLE_init();
+    }
     is_module_start = true;
     return ret;
+}
+
+static ret_code_t module_run(E_STATE_MODULE module){
+    peripherals_check_init();
+    afeFifoRdyinit();
+    return start_module(module, false);
 }
 
 extern user_descriptor* user_desp;
@@ -134,9 +158,6 @@ ret_code_t state_modules_init(){
     battery_start_check();
     ble_power_update();
 
-    ret_code_t ret = STATE_MODULE_SUCCESS;
-    E_STATE_MODULE e_module = e_DAILY;
-    NRF_LOG_INFO("state_modules_init e_module = e_DAILY");
     if(chgchip_is_oncharger()){
         return module_run(e_CHARG);
     }
@@ -157,25 +178,60 @@ ret_code_t state_modules_switch(E_STATE_MODULE e_module, E_REPORT_END_TYPE e_end
         s_state_module.uninit(e_end);
     }
 
-    //if(!IS_USER_ID_VALID(user_desp->user_id)){
-    //    if(e_module == e_DAILY)
-    //        e_module = e_IDLE;
-    //}
-
-    //if(e_module == e_DAILY && get_rt_en() == true)
-    //    e_module = e_REAL;
-
-    ret = set_current_module(e_module);
-    if(ret != STATE_MODULE_SUCCESS)
-        return ret;
-
-    ret = s_state_module.init();
-    if(ret != STATE_MODULE_SUCCESS)
-        return ret;
-
-    return STATE_MODULE_SUCCESS;
+    return start_module(e_module, false);
 }
 
+static void check_module_state(void){
+    if (chgchip_is_oncharger()) {
+        unplug_seconds = 0;
+        if (!is_module_start)
+            module_run(e_CHARG);
+        else if (cur_module_type() != e_CHARG)
+            state_modules_switch(e_CHARG, e_report_end_by_charging);
+        return;
+    }
+    if (!battery_sample_ready())
+        return;
+
+    bool low_power = get_batt_power_status() == DEV_LOWPWR;
+    if (!is_module_start) {
+        E_STATE_MODULE initial = NIramCfg.cur_module;
+        if (initial == e_IDLE)
+            initial = e_PS;
+        module_run(low_power ? e_LP : initial);
+        return;
+    }
+
+    E_STATE_MODULE current = cur_module_type();
+    if (low_power) {
+        state_modules_switch(e_LP, e_report_end_by_low_power);
+    } else if (current == e_CHARG) {
+        if (++unplug_seconds > 5) {
+            E_STATE_MODULE target = get_batt_vol_percent() < 10 ? e_LP : e_PS;
+            state_modules_switch(target, e_report_end_by_charging);
+        }
+    } else if (current == e_IDLE && retry_seconds > 0) {
+        --retry_seconds;
+        if (retry_seconds == 0) {
+            ++retry_count;
+            start_module(retry_module, true);
+        }
+    } else if (current == e_PS && report_storage_full()) {
+        state_modules_switch(e_IDLE, e_report_end_by_over_flow);
+        waiting_for_space = true;
+    }
+}
+
+static void remove_report_and_resume(uint16_t report_id){
+    if (report_remove(report_id) != FDS_SUCCESS)
+        return;
+    if (!waiting_for_space || cur_module_type() != e_IDLE)
+        return;
+    if (get_batt_power_status() != DEV_NORMAL)
+        return;
+    if (fds_m_gc() == FDS_SUCCESS && !is_flash_full())
+        state_modules_switch(e_PS, e_report_end_by_user);
+}
 
 void state_modules_uninit(){
     if(s_state_module.uninit != NULL){
@@ -289,8 +345,7 @@ void state_modules_SYS_process(void *pMsg){
 
     switch(base_evt){
         case SYS_MODULE:
-            if(sub_evt == SYS_FLASH_FULL){
-            }else if(sub_evt == SYS_BLE_DISCONNECT){
+            if(sub_evt == SYS_BLE_DISCONNECT){
                 set_rt_en(false);
                 //if(s_state_module.module_type != NULL){
                 //    if(s_state_module.module_type() == e_STRESS)
@@ -306,41 +361,13 @@ void state_modules_SYS_process(void *pMsg){
                 state_modules_switch(module, end_type);
             }else if(sub_evt == SYS_DEL_REPORT){
                 uint16_t report_id = (evt & 0x0000FFFF);
-                report_remove(report_id);
+                remove_report_and_resume(report_id);
             }
         break;
         case SYS_ONE_SECOND:{
-            if(is_module_start == false){
-                NRF_LOG_INFO("state_modules_SYS_process SYS_ONE_SECOND, module not start, time is %u, now module is %d", UTC_getClock(), NIramCfg.cur_module);
-                if(get_batt_vol_percent() > 0){
-                    E_STATE_MODULE e_module = NIramCfg.cur_module;
-                    if(e_module == 0){
-                        e_module = e_PS;
-                    }
-                    //if(IS_USER_ID_VALID(user_desp->user_id)){
-                    //    if(e_module == e_IDLE)
-                    //        e_module = e_DAILY;
-                    //}
-
-                    if(is_flash_full()){
-                        e_module = e_DAILY;
-                        NRF_LOG_INFO("state_modules_SYS_process flash is full!!!");
-                    }
-
-                    //if(e_module == e_REAL || e_module == e_STRESS)
-                    //    e_module = e_DAILY;
-
-                    if(get_batt_power_status() == DEV_LOWPWR)
-                        e_module = e_LP;
-
-                    module_run(e_module);
-                }
-            }else{
-                NRF_LOG_INFO("state_modules_SYS_process SYS_ONE_SECOND, state is %s, time is %u", state_str[s_state_module.module_type()], UTC_getClock());
-            }
-
-            if(get_batt_power_status() == DEV_LOWPWR)
-                switch_module(e_LP, e_report_end_by_low_power);
+            check_module_state();
+            if (is_module_start)
+                NRF_LOG_INFO("Current module: %s", state_str[cur_module_type()]);
 
             uint32_t _now = UTC_getClock();
             update_steps_per_sec(_now);
@@ -471,8 +498,7 @@ bool switch_module(E_STATE_MODULE module, uint8_t end_type){
 
     s_sys_module_evt = (SYS_MODULE << 24) | (SYS_SWITCH_MODULE<<16) | (module<<8) | end_type;
     sEvent evt = { SYS_QID, &s_sys_module_evt};
-    taskPush(&evt, false);
-    return true;
+    return taskPush(&evt, false) == NRF_SUCCESS;
 }
 
 void try_remove_report(uint16_t report_id){
@@ -493,7 +519,7 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
     uint8_t rStatus = CMD_SUCCESS;
     switch(cmd){
         case APP_SET_PS_CMD: // SpO2 sleep monitor and record.
-            if(s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
+            if(!is_module_start || s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
                 rStatus = MODULE_NOT_ALLOW;
                 break;
             }
@@ -503,7 +529,7 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 rStatus = MODULE_NOT_ALLOW;
         break;
         case APP_SET_SPORT_CMD:
-            if(s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
+            if(!is_module_start || s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
                 rStatus = MODULE_NOT_ALLOW;
                 break;
             }
@@ -517,7 +543,7 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 rStatus = MODULE_NOT_ALLOW;
         break;
         case APP_SET_DAILY_CMD:
-            if(s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
+            if(!is_module_start || s_state_module.module_type() == e_LP || s_state_module.module_type() == e_CHARG){
                 rStatus = MODULE_NOT_ALLOW;
                 break;
             }
