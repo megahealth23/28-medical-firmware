@@ -25,7 +25,6 @@ typedef struct st_state_module{
 } ST_STATE_MODULE;
 
 static char const * const state_str[] = {
-    [e_IDLE] = "e_IDLE",
     [e_LP] = "e_LP",
     [e_CHARG] = "e_CHARG",
     [e_PS] = "e_PS",
@@ -64,7 +63,6 @@ static ST_STATE_MODULE s_state_module = {0};
     
 ret_code_t set_current_module(E_STATE_MODULE e_module){
     switch(e_module){
-        CASE_STATE_MODULE(IDLE);
         CASE_STATE_MODULE(LP);
         CASE_STATE_MODULE(CHARG);
         CASE_STATE_MODULE(PS);
@@ -108,9 +106,9 @@ static ret_code_t start_module(E_STATE_MODULE module, bool retry){
             retry_module = module;
             retry_seconds = MODULE_RETRY_DELAY_SEC;
         }
-        // IDLE shuts down partially started sensors without finalizing a failed session.
-        set_current_module(e_IDLE);
-        IDLE_init();
+        // DAILY shuts down partially started sensors without finalizing a failed session.
+        set_current_module(e_DAILY);
+        DAILY_init();
     }
     is_module_start = true;
     return ret;
@@ -181,7 +179,7 @@ static void check_module_state(void){
     bool low_power = get_batt_power_status() == DEV_LOWPWR;
     if (!is_module_start) {
         E_STATE_MODULE initial = NIramCfg.cur_module;
-        if (initial == e_IDLE)
+        if (initial == 0) // Cold boot: no retained mode.
             initial = e_PS;
         module_run(low_power ? e_LP : initial);
         return;
@@ -195,14 +193,15 @@ static void check_module_state(void){
             E_STATE_MODULE target = get_batt_vol_percent() < 10 ? e_LP : e_PS;
             state_modules_switch(target, e_report_end_by_charging);
         }
-    } else if (current == e_IDLE && retry_seconds > 0) {
+    } else if (current == e_DAILY && retry_seconds > 0) {
         --retry_seconds;
         if (retry_seconds == 0) {
             ++retry_count;
+            DAILY_uninit(e_report_end_by_fault);
             start_module(retry_module, true);
         }
     } else if (current == e_PS && report_storage_full()) {
-        state_modules_switch(e_IDLE, e_report_end_by_over_flow);
+        state_modules_switch(e_DAILY, e_report_end_by_over_flow);
         waiting_for_space = true;
     }
 }
@@ -210,7 +209,7 @@ static void check_module_state(void){
 static void remove_report_and_resume(uint16_t report_id){
     if (report_remove(report_id) != FDS_SUCCESS)
         return;
-    if (!waiting_for_space || cur_module_type() != e_IDLE)
+    if (!waiting_for_space || cur_module_type() != e_DAILY)
         return;
     if (get_batt_power_status() != DEV_NORMAL)
         return;
@@ -518,9 +517,12 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 rStatus = MODULE_NOT_ALLOW;
                 break;
             }
-            e_module = e_DAILY;
             out[3] = get_current_sec_report_id();
-            if(switch_module(e_module, e_report_end_by_user))
+            if (cur_module_type() == e_DAILY) {
+                // An explicit stop cancels both kinds of automatic recovery.
+                waiting_for_space = false;
+                retry_seconds = 0;
+            } else if (!switch_module(e_DAILY, e_report_end_by_user))
                 rStatus = MODULE_NOT_ALLOW;
         break;
         case APP_GET_REPORTS_LIST:{
@@ -611,11 +613,6 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
             uint32_t interval = app_get_sec() - NIramCfg.last_charge_time;
             rStatus = app_set_time(pR, &out[3]);
             NIramCfg.last_charge_time = app_get_sec() - interval;
-            //if(s_state_module.module_type != NULL){
-            //    if(s_state_module.module_type() == e_IDLE)
-            //        if(switch_module(e_DAILY, e_report_end_by_user) == false)
-            //            rStatus = MODULE_NOT_ALLOW;
-            //}
         }
         break;
         case APP_GET_TIME_CMD:
@@ -685,7 +682,7 @@ void set_adv_scan_rsp_data(uint8_t* data){
         data[0] = s_state_module.module_type();
         s_state_module.set_adv_data(&data[1]);
     }else{
-        data[0] = e_IDLE;
+        data[0] = e_DAILY;
     }
 }
 
@@ -695,6 +692,6 @@ E_STATE_MODULE cur_module_type(){
         return s_state_module.module_type();
     }
 
-    return e_IDLE;
+    return e_DAILY;
 }
 

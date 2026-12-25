@@ -14,7 +14,6 @@
 
 // Mode numbers are part of the BLE protocol.
 typedef enum {
-    e_IDLE  = 0,
     e_LP    = 1,
     e_CHARG = 2,
     e_PS    = 4,
@@ -28,7 +27,6 @@ typedef enum {
 
 #define AUTO_SLEEP_CHECK_PERIOD     (2*60+30)
 #define DAILY_MARK_MAX_DURATION     (60)
-#define MAX_SLEEP_DURATION          (12*60*60)
 
 
 #endif

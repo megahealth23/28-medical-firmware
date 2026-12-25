@@ -142,12 +142,6 @@ void PS_process_sys(void *pMsg){
         case SYS_MODULE:
         break;
         case SYS_ONE_SECOND:{
-            UTCTime _now = UTC_getClock();
-            if((_now - NIramCfg.cur_module_start_time) >= MAX_SLEEP_DURATION){
-                switch_module(e_DAILY, e_report_end_by_over_time);
-                NRF_LOG_INFO("e_report_end_by_over_time, now=%d,start_time=%d",_now,NIramCfg.cur_module_start_time);
-                return;
-            }
             temp_read(PS_TEMP_PERIOD);
             //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
             //test_hr++;

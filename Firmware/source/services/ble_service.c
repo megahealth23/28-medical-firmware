@@ -40,6 +40,7 @@
 #include "nrf_log.h"
 #include "inner_flash_ram.h"
 #include "state_module.h"
+#include "state_module_manager.h"
 
 NRF_BLE_GATT_DEF(m_gatt); /**< GATT module instance. */
 
@@ -725,7 +726,7 @@ void AdvUpdate() {
 
     memcpy(adv_mac_sn, mac_ntoh(&pms.mac[0]), ADV_IND_MAC_LEN);
     memcpy(&adv_mac_sn[ADV_IND_MAC_LEN], &(pms.sn), ADV_IND_SN_LEN); // 6BYTE SN
-    adv_mac_sn[ADV_IND_MAC_LEN+ADV_IND_SN_LEN] = NIramCfg.cur_module;
+    adv_mac_sn[ADV_IND_MAC_LEN+ADV_IND_SN_LEN] = cur_module_type();
 
     adv_ind_manuf_data.data.p_data = adv_mac_sn;
 /******Advertising Indications Manufacturer Data Set****************/

@@ -2,17 +2,16 @@
 #include "ring_power.h"
 #include "peripheral/peripherals.h"
 #include "ring_utc.h"
+#include "ble_service.h"
 #include "DataProcEHR.h"
 #include "DataProcHealth.h"
 #include "steps_statistics.h"
 
 ret_code_t DAILY_init(){
     NIramCfg.cur_module = e_DAILY;
-    ret_code_t ret = base_module_init();
-    if(ret != STATE_MODULE_SUCCESS)
-        return ret;
-		
-	advertising_start(true);
+    // Standby must remain available when FDS is full.
+    NIramCfg.cur_module_start_time = UTC_getClock();
+    advertising_start(false);
     peripherals_power_off_without_power();
     acc_start(IMU_POWEROFF);
 
@@ -20,6 +19,7 @@ ret_code_t DAILY_init(){
 }
 
 void DAILY_uninit(E_REPORT_END_TYPE e_end){
+    NIramCfg.cur_module_start_time = 0;
 }
 
 void DAILY_process_sys(void *pMsg){

@@ -169,7 +169,6 @@
         <file file_name="../../source/state_modules/state_module.h" />
         <file file_name="../../source/state_modules/charging_module.c" />
         <file file_name="../../source/state_modules/daily_active.c" />
-        <file file_name="../../source/state_modules/idle_module.c" />
         <file file_name="../../source/state_modules/professional_sleep_module.c" />
         <file file_name="../../source/algorithm/bp/mega_bp_step_trimmed.c">
           <configuration Name="Common" gcc_optimization_level="Level 2 for size" />
