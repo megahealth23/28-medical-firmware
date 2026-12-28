@@ -1,4 +1,25 @@
 #include "mega_bp_step_trimmed.h"
+#include <float.h>
+
+/* Spectral magnitudes are nonnegative. Preserve the limiting comparison for
+ * a peak over zero noise; a completely empty spectrum has no peak. Do not
+ * add epsilon to valid denominators: that would change the thresholds. */
+static float bp_peak_ratio(float peak, float noise)
+{
+  if (noise == 0.0F)
+    return peak > 0.0F ? FLT_MAX : 0.0F;
+  if (noise > 0.0F && noise < 1.0F && peak >= FLT_MAX * noise)
+    return FLT_MAX;
+  return peak / noise;
+}
+
+/* log10(0) is below every SNR threshold. Use the smallest normal input
+ * only at the domain boundary, including when the FPU flushes to zero. */
+static float bp_log10(float x)
+{
+  return log10f(x > 0.0F ? x : FLT_MIN);
+}
+
 #ifndef typedef_b_struct_T
 #define typedef_b_struct_T
 
@@ -439,8 +460,8 @@ static void acc_analysis(unsigned char blood_preesure, float *out_std, float
            (gap_prev2 > 0.005F) && (gap_prev1 > 0.005F) && (*out_std > gap_prev1))
           || ((((tn1 + tn2) + tn3) + tn4 > 3) && (((*out_std > 100.0F) &&
              (gap_prev1 < 1.0F)) || ((gap_prev1 < 900.009033F) && (*out_std -
-              gap_prev1 > 250.0F))) && (*out_std / gap_prev1 > 2.0F) &&
-              (gap_prev2 > 0.005F) && (gap_prev1 > 0.005F)) || ((*out_std >
+              gap_prev1 > 250.0F))) && (gap_prev1 > 0.005F) &&
+              (*out_std / gap_prev1 > 2.0F) && (gap_prev2 > 0.005F)) || ((*out_std >
             20.0F) && (gap_prev4 > 10.0F) && (gap_prev3 < 1.0F) && (gap_prev2 <
             1.0F) && (gap_prev1 < 1.0F) && (gap_prev2 > 0.005F) && (gap_prev1 >
             0.005F)) || ((*out_std > 50.0F) && (gap_prev4 < 4.0F) && (gap_prev3 <
@@ -843,7 +864,7 @@ static double b_rand(void)
 
 static float b_rdivide(double x, float y)
 {
-  return (float)x / y;
+  return y > 0.0F ? (float)x / y : 0.0F;
 }
 
 static float b_std(const float varargin_1[50])
@@ -1048,7 +1069,7 @@ static void bp_algo(const int data_in[4], float original_ppg, const float
       harm_cnt_ok_not_empty = true;
     }
 
-    if (lock_harm_flag && ((int)first_bp_flag > 0) && ((float)bp_kodem / 60.0F /
+    if (lock_harm_flag && ((int)first_bp_flag > 0) && first_BP > 0.0F && ((float)bp_kodem / 60.0F /
          first_BP > 1.88F) && ((float)bp_kodem / 60.0F / first_BP < 2.12F) &&
         (*acc_recursive_std < 40000.0F)) {
       harm_cnt_ok++;
@@ -1120,6 +1141,8 @@ static float bpf_noise(float b[5], float a[5], float x, boolean_T reset)
     f_z_not_empty = true;
   }
 
+  if (a[0] == 0.0)
+    return 0.0F;
   b_a = a[0];
   c_a = a[0];
   for (i = 0; i < 5; i++) {
@@ -1149,6 +1172,8 @@ static float bpf_sig(float b[5], float a[5], float x, boolean_T reset)
     z_not_empty = true;
   }
 
+  if (a[0] == 0.0)
+    return 0.0F;
   b_a = a[0];
   c_a = a[0];
   for (i = 0; i < 5; i++) {
@@ -1178,6 +1203,8 @@ static float bpf_sig2(float b[5], float a[5], float x, boolean_T reset)
     b_z_not_empty = true;
   }
 
+  if (a[0] == 0.0)
+    return 0.0F;
   b_a = a[0];
   c_a = a[0];
   for (i = 0; i < 5; i++) {
@@ -1207,6 +1234,8 @@ static float bpf_sig3(float b[5], float a[5], float x, boolean_T reset)
     c_z_not_empty = true;
   }
 
+  if (a[0] == 0.0)
+    return 0.0F;
   b_a = a[0];
   c_a = a[0];
   for (i = 0; i < 5; i++) {
@@ -1236,6 +1265,8 @@ static float bpf_sig4(double b[5], double a[5], float x, boolean_T reset)
     d_z_not_empty = true;
   }
 
+  if (a[0] == 0.0)
+    return 0.0F;
   b_a = a[0];
   c_a = a[0];
   for (i = 0; i < 5; i++) {
@@ -1265,6 +1296,8 @@ static float bpf_sig5(double b[5], double a[5], float x, boolean_T reset)
     e_z_not_empty = true;
   }
 
+  if (a[0] == 0.0)
+    return 0.0F;
   b_a = a[0];
   c_a = a[0];
   for (i = 0; i < 5; i++) {
@@ -1519,6 +1552,7 @@ static void calc_bp_p(float ppg, float ppg2, boolean_T reset_flag, float
   boolean_T guard1 = false;
   int b_hr_peaks_mean;
   *S = 0.0F;
+  *bp_peaks_out_1 = 0.0F;
   if ((!ppg_buff_not_empty) || reset_flag) {
     ppg_buff_not_empty = true;
     for (i = 0; i < 50; i++) {
@@ -1723,6 +1757,9 @@ static void calc_bp_p(float ppg, float ppg2, boolean_T reset_flag, float
         inds[ind_tmp] = b_inds;
       }
 
+      /* No valid intervals: keep the initialized zero peak and spread. */
+      if (cnt_hr == 0.0F)
+        return;
       sum_hr /= cnt_hr;
       sum_diff_hr = 0.0F;
       cnt_diff_hr = 0.0F;
@@ -1736,7 +1773,7 @@ static void calc_bp_p(float ppg, float ppg2, boolean_T reset_flag, float
         BP_no_outliers[ind_tmp] = 0.0F;
       }
 
-      *S = sqrtf(sum_diff_hr / (cnt_diff_hr - 1.0F));
+      *S = cnt_diff_hr > 1.0F ? sqrtf(sum_diff_hr / (cnt_diff_hr - 1.0F)) : 0.0F;
       i = -1;
       for (ind_tmp = 0; ind_tmp < 18; ind_tmp++) {
         if (inds[ind_tmp] && (BPs1[ind_tmp] > 0.0F)) {
@@ -1763,6 +1800,8 @@ static void calc_bp_p(float ppg, float ppg2, boolean_T reset_flag, float
         }
       }
 
+      if (cnt_hr == 0.0F)
+        return;
       hr_peaks_mean = sum_hr / cnt_hr;
       if (hr_peaks_mean < 40.0F) {
         i = 2;
@@ -1794,8 +1833,8 @@ static void calc_bp_p(float ppg, float ppg2, boolean_T reset_flag, float
           b_hr_peaks_mean = 13;
         }
 
-        if (((double)sqrtf(sum_diff_hr / (cnt_hr - 1.0F)) < b_hr_peaks_mean) &&
-            (cnt_hr >= 4.0F)) {
+        if ((cnt_hr >= 4.0F) &&
+            ((double)sqrtf(sum_diff_hr / (cnt_hr - 1.0F)) < b_hr_peaks_mean)) {
           *bp_peaks_out_1 = hr_peaks_mean;
         } else {
           guard1 = true;
@@ -1817,6 +1856,8 @@ static void calc_bp_p(float ppg, float ppg2, boolean_T reset_flag, float
         }
       }
 
+      if (cnt_diff_hr == 0.0F)
+        return;
       cnt_hr = sum_hr / cnt_diff_hr;
       sum_hr = 0.0F;
       cnt_diff_hr = 0.0F;
@@ -1827,7 +1868,7 @@ static void calc_bp_p(float ppg, float ppg2, boolean_T reset_flag, float
         }
       }
 
-      if ((cnt_hr + sum_hr / cnt_diff_hr < 5.0F) && (hr_peaks_mean < 180.0F) &&
+      if ((cnt_diff_hr > 0.0F) && (cnt_hr + sum_hr / cnt_diff_hr < 5.0F) && (hr_peaks_mean < 180.0F) &&
           (hr_peaks_mean > 0.0F) && (*S > 15.0F)) {
         *bp_peaks_out_1 = 0.0F;
       }
@@ -2107,7 +2148,10 @@ static void cont_bp_calc(float ppg_clean, boolean_T
   }
 
   *bpf_s = ppg_clean;
-  HBS = (HBS - HBS * taf / (del1 + taf * HBS * taf) * taf * HBS) / del1;
+  /* A singular update cannot improve the previous tracking gain. */
+  float gain_den = del1 + taf * HBS * taf;
+  if (del1 != 0.0F && gain_den != 0.0F)
+    HBS = (HBS - HBS * taf / gain_den * taf * HBS) / del1;
   del1 = mega_bp_params.freq_tracking.hef.par3 - 0.01F * (HBS - Pold);
   Pold = HBS;
   zavit += HBS * taf * (((-theta2 * zavit - b_chi2 * kefel[1]) + ppg_clean) +
@@ -2149,7 +2193,7 @@ static void cont_bp_calc(float ppg_clean, boolean_T
     * c_input_params_struct_snr_param;
   shev_dwn = (1.0F - c_input_params_struct_snr_param) * (vec_2_b[2] * vec_2_b[2])
     + shev_dwn * c_input_params_struct_snr_param;
-  *snr = 10.0F * log10f(fabsf(shev_dwn / (shev_up + 2.22044605E-16F) - 1.0F));
+  *snr = 10.0F * bp_log10(fabsf(shev_dwn / (shev_up + 2.22044605E-16F) - 1.0F));
   SNR = *snr;
   *freq = 60.0F * *freq + 0.5F;
 }
@@ -2771,7 +2815,7 @@ static void first_bp_calc(unsigned char b_fft_index, unsigned char
       }
     }
 
-    fft_acc_snr = fft_bp_snr / ValL;
+    fft_acc_snr = bp_peak_ratio(fft_bp_snr, ValL);
     bp_acc = 0.625 + 0.125 * (double)itmp;
     acc_run_flag = false;
     if (fft_acc_snr > 1.5F) {
@@ -2936,7 +2980,7 @@ static void first_bp_calc(unsigned char b_fft_index, unsigned char
               }
             }
 
-            fft_bp_snr /= ValL;
+            fft_bp_snr = bp_peak_ratio(fft_bp_snr, ValL);
             if (((fft_bp_snr > 2.5F) && (act_level < 50.0F)) || ((fft_bp_snr >
                   1.8) && (act_level < 25.0F)) || ((fft_bp_snr > 1.5F) &&
                  (act_level < 5.0F)) || ((fft_bp_snr > 1.1) && (act_level < 1.0F)))
@@ -3082,9 +3126,9 @@ static void first_bp_calc(unsigned char b_fft_index, unsigned char
           }
 
           *first_BP = 0.125F * (float)(unsigned char)(max_mik - 6U) + 0.625F;
-          ValL = Max_Val / ValL;
-          ValR = Max_Val / ValR;
-          fft_bp_snr = Max_Val / fft_acc_snr;
+          ValL = bp_peak_ratio(Max_Val, ValL);
+          ValR = bp_peak_ratio(Max_Val, ValR);
+          fft_bp_snr = bp_peak_ratio(Max_Val, fft_acc_snr);
           if ((max_reset_time > 0.0F) && (b_rst_index > max_reset_time * 8.0F))
           {
             *first_bp_flag = true;
@@ -3146,7 +3190,7 @@ static void first_bp_calc(unsigned char b_fft_index, unsigned char
               bp_init_thresh_bin = 80;
             }
 
-            if ((*first_BP <= 1.125F) && (Max_Val / vectors_to_use[5] < 1.5F) &&
+            if ((*first_BP <= 1.125F) && (vectors_to_use[5] > 0.0F) && (bp_peak_ratio(Max_Val, vectors_to_use[5]) < 1.5F) &&
                 (bp_init_thresh_bin < 25)) {
               bp_init_thresh_bin = 25;
             }
@@ -3226,7 +3270,7 @@ static void first_bp_calc(unsigned char b_fft_index, unsigned char
           if ((tot_count > 20) && ((*first_BP >= MinFreq) || ((*first_BP <
                  MinFreq) && (ValL > 2.5F) && (ValR > 2.5F) && (fft_bp_snr >
                  1.9F) && (Max_Val > 2000.0F))) && (*first_BP <= MaxFreq) &&
-              (vectors_to_use[5] / Max_Val < 2.0F) && (Max_Val >=
+              (Max_Val > 0.0F) && (bp_peak_ratio(vectors_to_use[5], Max_Val) < 2.0F) && (Max_Val >=
                vectors_to_use[5])) {
             no_bp_found_counter = 0;
             if ((*first_BP == 0.75F) && (bp_init_thresh_bin <= 4)) {
@@ -3906,10 +3950,10 @@ static void init_filtering(const float in[4], float
   }
 
   *acc_recursive_std = sqrtf(agc_ff);
-  *ppg_recursive_std = sqrtf(ppg_f_v * ppg_f_v);
-  *ppg_bpf /= sqrtf(ppg_f_v + 2.2204E-16F);
+  *ppg_recursive_std = fabsf(ppg_f_v);
+  *ppg_bpf /= sqrtf(fmaxf(ppg_f_v, 0.0F) + 2.2204E-16F);
   for (i = 0; i < 3; i++) {
-    acc[i] /= sqrtf(acc_f_v[i] + 2.2204E-16F);
+    acc[i] /= sqrtf(fmaxf(acc_f_v[i], 0.0F) + 2.2204E-16F);
   }
 
   *pleth_lif_mar = *ppg_bpf * 6.0F;
@@ -3936,6 +3980,27 @@ static void init_filtering(const float in[4], float
     feat_vec[n] = acc[n];
   }
 
+  /* Unexcited RLS directions grow by 1/rl_ff each step. Reserve room for
+   * both 19-term products, including the first sample after a signal gap.
+   * Re-seed only the covariance if its exponent range is exhausted. */
+  {
+    float peak = 1.0F;
+    float limit;
+    for (n = 0; n < 19; n++) {
+      peak = fmaxf(peak, fabsf(feat_vec[n]));
+    }
+    limit = (FLT_MAX / (2.0F * 19.0F * 19.0F)) / peak / peak;
+    for (n = 0; n < 361; n++) {
+      if (fabsf(B_M_Y[n]) >= limit) {
+        memset(B_M_Y, 0, sizeof(B_M_Y));
+        for (m = 0; m < 19; m++) {
+          B_M_Y[m + 19 * m] = c_input_params_struct_pre_filte;
+        }
+        break;
+      }
+    }
+  }
+
   agc_ff = 0.0F;
   A1 = mega_bp_params.pre_filter.rl_ff;
   for (n = 0; n < 19; n++) {
@@ -3949,25 +4014,31 @@ static void init_filtering(const float in[4], float
 
   *sheerit_mar = *pleth_lif_mar - agc_ff;
   agc_ff = 0.0F;
-  for (m = 0; m < 19; m++) {
-    for (n = 0; n < 19; n++) {
-      if (1 + m == 1) {
-        K[n] /= A1;
-      }
-
-      if (1 + n == 1) {
-        tmp = 0.0F;
-        for (i = 0; i < 19; i++) {
-          tmp += feat_vec[i] * B_M_Y[i + 19 * m];
+  /* Skip the entire adaptive step on a singular gain, retaining kl and B_M_Y. */
+  if (A1 != 0.0F && mega_bp_params.pre_filter.rl_ff != 0.0F) {
+    for (m = 0; m < 19; m++) {
+      for (n = 0; n < 19; n++) {
+        if (1 + m == 1) {
+          K[n] /= A1;
         }
+
+        if (1 + n == 1) {
+          tmp = 0.0F;
+          for (i = 0; i < 19; i++) {
+            tmp += feat_vec[i] * B_M_Y[i + 19 * m];
+          }
+        }
+
+        B_M_Y[n + 19 * m] = (B_M_Y[n + 19 * m] - K[n] * tmp) /
+          mega_bp_params.pre_filter.rl_ff;
       }
 
-      B_M_Y[n + 19 * m] = (B_M_Y[n + 19 * m] - K[n] * tmp) /
-        mega_bp_params.pre_filter.rl_ff;
+      kl[m] += K[m] * *sheerit_mar;
+      agc_ff += feat_vec[m] * kl[m];
     }
-
-    kl[m] += K[m] * *sheerit_mar;
-    agc_ff += feat_vec[m] * kl[m];
+  } else {
+    for (m = 0; m < 19; m++)
+      agc_ff += feat_vec[m] * kl[m];
   }
 
   *sheerit_mar = *pleth_lif_mar - agc_ff;
@@ -4001,7 +4072,7 @@ static void init_filtering(const float in[4], float
   }
 
   pop1 = inner_ag_ff * pop1 + (1.0F - inner_ag_ff) * agc_ff;
-  *ppg_clean = sig_res_1[9] / pop1;
+  *ppg_clean = pop1 != 0.0F ? sig_res_1[9] / pop1 : 0.0F;
 }
 
 static void is_legal_bp_peaks(unsigned char Peaks_ppg[10], unsigned char
@@ -4050,7 +4121,7 @@ static void is_legal_bp_peaks(unsigned char Peaks_ppg[10], unsigned char
     }
 
     *mega_var /= (float)num_peaks_ppg - 3.0F;
-    if (*mega_var < 1.4F) {
+    if (*mega_var < 1.4F && my_mean2 > 0.0F) {
       *BP_out = 8.0F / my_mean2;
     } else {
       *BP_out = 0.0F;
@@ -4084,7 +4155,7 @@ static float mean(const float x[64])
 
 static float rdivide(float x, float y)
 {
-  return x / y;
+  return bp_peak_ratio(x, y);
 }
 
 static double rt_roundd(double u)
@@ -4179,8 +4250,14 @@ static void trk_3(const float bw[2], float *num, float den[4])
   float Gorem9;
   Gorem2 = 0.392699093F * (bw[1] - bw[0]);
   temp = cosf(Gorem2);
+  float width_sin = sinf(Gorem2);
+  if (temp == 0.0F || width_sin == 0.0F) {
+    *num = 0.0F;
+    memset(den, 0, 4U * sizeof(float));
+    return;
+  }
   delta = cosf(0.392699093F * (bw[0] + bw[1])) / temp;
-  temp /= sinf(Gorem2);
+  temp /= width_sin;
   Gorem2 = temp * temp + 1.0F;
   temp *= 1.41421354F;
   Gorem4 = Gorem2 - temp;
@@ -4455,7 +4532,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
     ppg_sig_buff[(int)buff_ind - 1] = ppg_sig;
     ppg_noise_buff[(int)buff_ind - 1] = ppg_noise;
     if (buff_first_time_flag) {
-      snr_fft = 20.0F * log10f(rdivide(b_std(ppg_sig_buff), b_std(ppg_noise_buff)))
+      snr_fft = 20.0F * bp_log10(rdivide(b_std(ppg_sig_buff), b_std(ppg_noise_buff)))
         * 1.375F;
     } else {
       snr_fft = 0.0F;
@@ -4576,7 +4653,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
         }
       }
 
-      if ((bp_algo_params_pre_filter_conf / ppg_std > 1.75F) &&
+      if ((bp_peak_ratio(bp_algo_params_pre_filter_conf, ppg_std) > 1.75F) &&
           (bp_algo_params_pre_filter_conf > 20.0F) && (0.0390625 * ((double)itmp
             - 1.0) * 60.0 > 35.0) && (left_save > 10) && (b_right_save -
            left_save < 40)) {
@@ -4658,9 +4735,9 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
       high_acc_std_cnt = 80.0F;
     }
 
-    if ((((acc_std < 5.0F) && (fabsf(2.0F - (float)bp_kzd / ppg_sig) < 0.15)) ||
+    if ((ppg_sig > 0.0F) && (((acc_std < 5.0F) && (fabsf(2.0F - (float)bp_kzd / ppg_sig) < 0.15)) ||
          ((acc_std < 10.0F) && (ppg_noise < 8.0F)) || ((acc_std < 10.0F) &&
-          bp_fft_flag)) && (ppg_sig > 0.0F)) {
+          bp_fft_flag))) {
       debounce_he_peaks++;
       if ((debounce_he_peaks >= 10) || ((acc_std < 10.0F) && (ppg_noise < 3.0F)))
       {
@@ -4829,7 +4906,13 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
       ppg_noise += fft_buff_to_use[i_tmp - 1];
     }
 
-    ppg_sig = rdivide(ppg_sig, ppg_noise) * 40.0F;
+    /* Do not inject a non-finite ratio into the recursive SNR history. */
+    if (ppg_noise == 0.0F && ppg_sig == 0.0F) {
+      ppg_sig = snr_fft_new_prev;
+    } else {
+      float ratio_fft = rdivide(ppg_sig, ppg_noise);
+      ppg_sig = ratio_fft < FLT_MAX / 40.0F ? ratio_fft * 40.0F : FLT_MAX;
+    }
     ppg_noise = ppg_sig;
     if (rt_roundd((double)(unsigned char)((unsigned int)right_save - b_left_save)
                   / 129.0) > 0.3) {
@@ -4866,24 +4949,24 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
     }
 
     ppg_sig = 0.02F * ppg_sig + 0.98F * snr_fft_new_prev;
-    if ((first_time_buff_full_05 && (bp_algo_params_pre_filter_conf / ppg_std <
+    if ((first_time_buff_full_05 && ppg_std > 0.0F && (bp_peak_ratio(bp_algo_params_pre_filter_conf, ppg_std) <
           1.15) && (fabs(ratio - 2.0) > 0.1)) || (first_time_buff_full_05 &&
-         (fabs(itmp - i) > 4.0) && (bp_algo_params_pre_filter_conf / ppg_std <
-          1.5F) && (ppg_sig < 20.0F) && (acc_std < 10.0F)) || ((ppg_clean /
-          bp_algo_params_pre_filter_conf > 1.15) && (right_buff < 129))) {
+         (fabs(itmp - i) > 4.0) && ppg_std > 0.0F && (bp_peak_ratio(bp_algo_params_pre_filter_conf, ppg_std) <
+          1.5F) && (ppg_sig < 20.0F) && (acc_std < 10.0F)) || ((bp_peak_ratio(ppg_clean,
+          bp_algo_params_pre_filter_conf) > 1.15) && (right_buff < 129))) {
       bp_fft_flag = true;
-      if ((bp_algo_params_pre_filter_conf / ppg_std > 1.1) && (fabs(ratio - 2.0)
+      if ((bp_peak_ratio(bp_algo_params_pre_filter_conf, ppg_std) > 1.1) && (fabs(ratio - 2.0)
            > 1.5) && ((double)itmp / (double)i > 3.0) && (acc_std < 10.0F)) {
         bp_fft_flag = false;
       }
 
-      if ((bp_algo_params_pre_filter_conf / ppg_std > 1.0F) && ((unsigned char)
+      if ((bp_peak_ratio(bp_algo_params_pre_filter_conf, ppg_std) > 1.0F) && ((unsigned char)
            (itmp - max_hr_ind) < 3) && (ppg_sig > 5.0F) && (acc_std > 4.0F)) {
         bp_fft_flag = false;
       }
 
       if (((unsigned char)(right_buff - hr_ind) < 3) && (acc_std > 3000.0F) &&
-          (bp_algo_params_pre_filter_conf / ppg_std > 1.05) && (ppg_sig > 5.0F) &&
+          (bp_peak_ratio(bp_algo_params_pre_filter_conf, ppg_std) > 1.05) && (ppg_sig > 5.0F) &&
           first_time_buff_full_05) {
         bp_fft_flag = false;
       }

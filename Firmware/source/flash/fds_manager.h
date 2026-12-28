@@ -18,11 +18,14 @@ typedef void (*fds_m_handler)(fds_evt_t const *p_evt);
 
 ret_code_t fds_m_init(void);
 ret_code_t fds_m_write(uint8_t* data, uint32_t length, uint16_t file_id, uint16_t key);
+/**@brief Delete one FDS record and wait for its completion event. */
+ret_code_t fds_m_del_key(uint16_t file_id, uint16_t key);
 ret_code_t fds_m_del_file(uint16_t file_id);
 ret_code_t fds_m_read(uint16_t file_id, uint16_t key, uint8_t* pData, uint32_t* pLength);
 ret_code_t fds_m_find(uint16_t file_id, uint16_t key);
 ret_code_t fds_m_gc();
 uint32_t fds_m_free_space();
-uint16_t fds_file_last_key(uint16_t file_id);
+/**@brief Find the highest key. Only a successful empty scan yields key zero. */
+ret_code_t fds_file_last_key(uint16_t file_id, uint16_t *key);
 
 #endif

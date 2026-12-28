@@ -579,10 +579,18 @@ bool acc_stop(void) {
 extern void SpO2_Acc_Proc(acc_axis *);
 extern void EHR_Acc_Proc(acc_axis *);
 
+static acc_spo2_observer_t spo2_observer;
+
+void acc_set_spo2_observer(acc_spo2_observer_t observer){
+    spo2_observer = observer;
+}
+
 static void AccProc(acc_axis *pAx, E_ACC_PROC statu) {
-  if (statu == e_acc_SPO2)
+  if (statu == e_acc_SPO2) {
     SpO2_Acc_Proc(pAx);
-  else {
+    if (spo2_observer)
+      spo2_observer(pAx);
+  } else {
     if (statu == e_acc_EHR) {
       EHR_Acc_Proc(pAx);
     }

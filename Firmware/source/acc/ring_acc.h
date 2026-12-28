@@ -187,6 +187,12 @@ bool is_tap_int(void);
 bool acc_start(ring_acc_mode_t);
 bool acc_stop(void);
 
+/**@brief Observe each processed SpO2 axis sample, including hold samples.
+ * Pass NULL to detach. The sample is valid only during the callback.
+ */
+typedef void (*acc_spo2_observer_t)(const acc_axis *sample);
+void acc_set_spo2_observer(acc_spo2_observer_t observer);
+
 
 	
 //	bool acc_config_double_tap(bool );

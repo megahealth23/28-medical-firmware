@@ -70,7 +70,7 @@ typedef struct
 #define RECORD_STEPS_MINS   15 //record how many minutes step in the list
 
 typedef struct {
-    uint8_t NIflag[4]; // NIRA 4
+    uint8_t NIflag[4]; // NIR2 layout
 
     uint32_t systme_sec; // 4
     uint32_t utc_sec;   //  4
@@ -86,36 +86,10 @@ typedef struct {
 
     uint8_t cur_module; // 1
     uint8_t cur_sub_module;    //1
-    uint16_t cur_sec_report_id; //2
-
-    uint32_t cur_module_start_time; //4
-
-    uint32_t last_sec_report_key;   //4
-    uint16_t reserve10;//for align    //2
-
-    uint32_t last_hrv_report_key;   //4
-    uint16_t reserve7;//for align    //2
-
-    uint8_t sec_report_ids[32]; //32
-
-    uint16_t cur_daily_report_id;   //2
-    uint32_t last_daily_report_offset; //4
-
-    uint32_t last_daily_report_hrv_offset; //4
-    uint8_t high_precision_mark; //0:open, 1:close   //1
-    uint8_t reserve8;//for align    //1
-
-    ST_REPORT_BUFF sec_report_buff; //514
-    uint16_t reserve2;//for align   //2
-
-    ST_REPORT_BUFF hrv_report_buff; //514
-    uint16_t reserve3;//for align   //2
-
-    ST_REPORT_BUFF daily_report_buff;   //514
-    uint16_t reserve4;//for align   //2
-
-    ST_REPORT_BUFF daily_hrv_report_buff;   //514
-    uint16_t reserve0;//for align   //2
+    uint8_t high_precision_mark;
+    uint8_t reserved_report;
+    uint32_t cur_module_start_time;
+    ST_REPORT_STATISTICS report_statistics;
 
     uint8_t auto_sleep_mark; //1: on, 0: off    //1
     uint8_t auto_sleep_timezone_hour;    //1

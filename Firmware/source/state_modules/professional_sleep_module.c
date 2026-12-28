@@ -6,16 +6,19 @@
 #include "ble_service.h"
 #include "inner_flash_ram.h"
 #include "ring_startup.h"
+#include "DataProcSPO2.h"
+#include "report_statistics.h"
 
 #ifdef PS_BP_EXPERIMENT
 #include "../algorithm/bp/mega_bp_step_trimmed.h"
 
 #define PS_BP_SAMPLE_RATE_HZ 100
-// Simulation reference values for debugger-only integration checks.
+// Test references only. Never feed estimated pressures back as calibration.
 #define PS_BP_TEST_SBP 120
 #define PS_BP_TEST_DBP 80
 
 static bool ps_bp_reset_pending;
+static bool ps_bp_pending;
 static volatile struct {
     uint8_t sbp;
     uint8_t dbp;
@@ -24,13 +27,13 @@ static volatile struct {
 
 static void ps_bp_process_fifo(const struct afe4900_sensor_data *frames, int16_t count)
 {
-    uint8_t sbp = ps_bp_probe.sbp;
-    uint8_t dbp = ps_bp_probe.dbp;
+    uint8_t sbp = 0;
+    uint8_t dbp = 0;
     boolean_T need_calibration = false;
 
     for (int16_t i = 0; i < count; ++i) {
         int32_t green = frames[i].phase3 - frames[i].phase4;
-        mega_bp_step_trimmed(green, 0, 0, 0, ps_bp_probe.sbp, ps_bp_probe.dbp,
+        mega_bp_step_trimmed(green, 0, 0, 0, PS_BP_TEST_SBP, PS_BP_TEST_DBP,
                              false, PS_BP_SAMPLE_RATE_HZ, ps_bp_reset_pending,
                              &sbp, &dbp, &need_calibration);
         ps_bp_reset_pending = false;
@@ -39,6 +42,8 @@ static void ps_bp_process_fifo(const struct afe4900_sensor_data *frames, int16_t
 
     ps_bp_probe.sbp = sbp;
     ps_bp_probe.dbp = dbp;
+    // Keep only the latest FIFO result until the next system tick.
+    ps_bp_pending = !g_afe.offhand_flg && sbp != 0 && dbp != 0;
 
     printf("sbp: %d --- dbp: %d\n", sbp, dbp);
 }
@@ -54,6 +59,17 @@ extern int HistHrsavepos;
 extern uint16_t g_HrRRNum[HR_ALG_RR_NUM];
 extern uint8_t g_HrRRCnt;
 extern int pre_data_len;
+
+extern AlgProc_Para AlgPara;
+
+// The algorithm publishes test_accval only at the end of a valid ACC window.
+// Error samples advance the counter but leave the previous result unchanged.
+static void ps_acc_processed(const acc_axis *sample){
+    if (sample->x == acc_error_data2 && sample->y == acc_error_data2 && sample->z == acc_error_data2)
+        return;
+    if (length_accval > 0 && accdata.accstfp % length_accval == 0 && test_accval >= 0)
+        report_statistics_acc(test_accval > UINT16_MAX ? UINT16_MAX : (uint16_t)test_accval);
+}
 
 ret_code_t PS_init(){
     NIramCfg.cur_module = e_PS;
@@ -100,34 +116,32 @@ ret_code_t PS_init(){
 #ifdef PS_BP_EXPERIMENT
     mega_bp_step_trimmed_initialize();
     ps_bp_reset_pending = true;
-    ps_bp_probe.sbp = PS_BP_TEST_SBP;
-    ps_bp_probe.dbp = PS_BP_TEST_DBP;
+    ps_bp_pending = false;
+    ps_bp_probe.sbp = 0;
+    ps_bp_probe.dbp = 0;
     ps_bp_probe.need_calibration = false;
 #endif
     //if(NIramCfg.cur_module != e_PS)
     //    clear_module_report_ram();
 
+    acc_set_spo2_observer(ps_acc_processed);
     return STATE_MODULE_SUCCESS;
 }
 
 void PS_uninit(E_REPORT_END_TYPE e_end){
+#ifdef PS_BP_EXPERIMENT
+    ps_bp_pending = false;
+#endif
+    acc_set_spo2_observer(NULL);
     if(!acc_stop())
         NRF_LOG_INFO("acc_stop FAILED. \n");
     if(!afe_stop())
         NRF_LOG_INFO("afe_stop FAILED. \n");
     if(!tmp_stop(RING_INSIDE_TMP117))
         NRF_LOG_INFO("tmp_stop FAILED. \n");
-    uint16_t report_id;
-    if(report_sec_stop(e_report_professional_sleep, e_end, &report_id) != NRF_SUCCESS){
-        NRF_LOG_INFO("report_sec_stop FAILED. \n");
-        clear_monitor_report_ram();
-    }
-
     base_module_uninit();
 }
 
-uint8_t test_hr = 0;
-uint8_t test_spo2 = 0;
 void PS_process_sys(void *pMsg){
     uint32_t evt = *((uint32_t*)pMsg);
     uint8_t base_evt = (evt & 0xFF000000) >> 24;
@@ -137,46 +151,15 @@ void PS_process_sys(void *pMsg){
         case SYS_MODULE:
         break;
         case SYS_ONE_SECOND:{
+            report_statistics_second(g_afe.offhand_flg != 0);
+#ifdef PS_BP_EXPERIMENT
+            if (ps_bp_pending) {
+                ps_bp_pending = false;
+                if (!g_afe.offhand_flg)
+                    report_statistics_update_bp(ps_bp_probe.sbp, ps_bp_probe.dbp);
+            }
+#endif
             temp_read(PS_TEMP_PERIOD);
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-            //report_push_data_sec(test_hr, INVALID_TEMP, accval, test_spo2, INVALID_STEP, e_report_professional_sleep);
-            //test_hr++;
-            //test_spo2++;
-
-            report_push_data_sec(g_afe.hr, gCurrent_body_temperature(), accval, g_afe.spo2, INVALID_STEP, e_report_professional_sleep);
-            //static uint8_t rr[200] = {0};
-            //static uint8_t ii = 1;
-            //memset(rr, ii, sizeof(rr));
-            //report_push_data_hrv(rr, sizeof(rr), e_report_professional_sleep);
-            //ii++;
-            processHRV(e_report_professional_sleep);
-            
             if(is_acc_in_sleep()){
                 if(UTC_getClock() % 3 == 0){
                     acc_set_hold_data(38, e_acc_SPO2);
@@ -233,6 +216,9 @@ void PS_process_i2c(void *pMsg){
             uint8_t ret = SPO2_bufProc_wavelet((void *)pData, data_len);
             if (ret == 1) {
                 afe_spo2_proc_wavelate();
+                // Use the existing encoded result only in its normal MATLAB range.
+                if (!g_afe.offhand_flg)
+                    report_statistics_optical(g_afe.hr, AlgPara.Spo2 >= 37 ? g_afe.spo2 : 0);
             }
 
             // send_raw_data(pData, data_len);

@@ -191,13 +191,7 @@ void update_NI_flash_nvmc_4_initiactive_hard_reset(){
 }
 
 void update_NI_ram_4_dfu(){
-    memset(NIramCfg.sec_report_ids, 0, sizeof(NIramCfg.sec_report_ids));
-    NIramCfg.cur_daily_report_id = INVALID_REPORT_ID;
-    //NIramCfg.last_daily_report_key = INVALID_REPORT_KEY;
-    NIramCfg.cur_sec_report_id = INVALID_REPORT_ID;
-    //NIramCfg.last_sec_report_key = INVALID_REPORT_KEY;
-    //NIramCfg.last_hrv_report_key = INVALID_REPORT_KEY;
-    //NIramCfg.last_daily_report_hrv_key = INVALID_REPORT_KEY;
+    memset(&NIramCfg.report_statistics, 0, sizeof(NIramCfg.report_statistics));
 }
 
 void set_NI_ram_charging_start(uint32_t start_time, uint8_t start_percent){
@@ -364,7 +358,7 @@ bool need_hard_restart(){
 }
 
 void initNIRAM() {
-    uint8_t *pFlag = "NIRA";
+    uint8_t *pFlag = "NIR2";
     uint8_t *p = NIramCfg.NIflag;
     uint32_t uSec = NIramCfg.utc_sec;
     uint32_t last = NIramCfg.last_start_time;
@@ -392,12 +386,6 @@ void initNIRAM() {
     NIramCfg.last_charge_percent = 20;
     NIramCfg.charged_percent = 70;
     app_set_sec(NIramCfg.utc_sec);
-
-    memcpy(NIramCfg.sec_report_ids, g_NI_flash.sec_report_ids, sizeof(g_NI_flash.sec_report_ids));
-    //NIramCfg.cur_daily_report_id = g_NI_flash.cur_daily_report_id;
-    NIramCfg.cur_daily_report_id = g_NI_flash.cur_daily_report_id;
-    NIramCfg.cur_sec_report_id = INVALID_REPORT_ID;
-
 }
 
 static void saveNIRAM() // NIRAM_BASE , len 0x800

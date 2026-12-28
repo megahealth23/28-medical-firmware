@@ -9,11 +9,10 @@
 
 /**@brief Initialize the reports module after FDS initialization.
  *
- * Rebuild the report list from FDS headers and flush pending data
- * retained across a reset when the stored record keys still match.
+ * Find the last key in file 1 and restore its current record in RAM.
  *
- * @retval FDS_SUCCESS  No pending write failed.
- * @return Error code if a pending block could not be saved.
+ * @retval FDS_SUCCESS  Record restored or file empty.
+ * @return Error code if the current record cannot be loaded.
  */
 ret_code_t report_init(void);
 
@@ -26,29 +25,33 @@ void report_send_next(void);
 /**@brief Start reading a report and reset the previous transfer.
  *
  * Select the report for subsequent calls to report_start_read_block().
- * Blocks are ordered by report header, second-by-second data, then HRV data.
+ * Freeze the returned key range. New entries go into a later record.
  *
- * @param[in] report_id  ID of the report to read (1 to 255).
+ * @param[in] report_id  ID of the report to read (REPORT_FILE_ID).
  *
- * @return Total number of BLE blocks, including the report header,
+ * @return Total number of FDS records in this snapshot,
  *         or zero if the report is unavailable.
  */
 uint16_t report_start_read_file(uint16_t report_id);
+/**@brief Read one complete record including its 8-byte version/count header.
+ * @param[in] report_key  One-based key, or zero for streaming the next key.
+ * @param[out] pLen       Optional payload size in bytes.
+ * @param[out] pCrc       Optional wire-order XMODEM CRC.
+ */
 ret_code_t report_start_read_block(uint16_t report_id, uint16_t report_key, uint16_t* pLen, uint16_t* pCrc);
 //void report_read_block_buff(uint8_t* pData, uint32_t* len);
+/**@brief Erase the entire report file, including entries after a snapshot. */
 ret_code_t reports_clear_all(void);
+/**@brief Acknowledge the last snapshot and shift all newer keys down to 1. */
 ret_code_t report_remove(uint16_t report_id);
-ret_code_t report_sec_stop(E_REPORT_TYPE type, E_REPORT_END_TYPE end_type, uint16_t *report_id);
-ret_code_t report_push_data_hrv(uint8_t* rr, uint16_t length, E_REPORT_TYPE type);
-ret_code_t report_push_data_sec(uint8_t hr, int8_t temp, uint8_t acc, uint8_t spo2, uint16_t step, E_REPORT_TYPE type);
-void clear_monitor_report_ram();
-void clear_daily_report_ram();
-void report_start_sync_block();
-bool is_flash_full();
+/**@brief Append a statistics or mode entry and wait for FDS completion. */
+ret_code_t report_append(const ST_REPORT_DATA *data);
+/**@brief Start BLE transmission of the selected block. */
+void report_start_sync_block(void);
+/**@brief Check the contiguous free space reserve and remaining key range. */
+bool is_flash_full(void);
+/**@brief Retry the space check after garbage collection if necessary. */
 bool report_storage_full(void);
-ret_code_t report_push_data_daily(uint8_t hr, uint8_t temp, uint8_t acc, uint8_t spo2, uint16_t step, uint8_t eletric);
-ret_code_t report_push_data_daily_hrv(uint8_t* rr, uint16_t length, E_REPORT_TYPE type);
-ret_code_t report_daily_stop(E_REPORT_END_TYPE end_type);
-ret_code_t report_daily_save();
-uint16_t get_current_sec_report_id();
+/**@brief Return file ID 1 when the report contains at least one record. */
+uint16_t get_current_sec_report_id(void);
 #endif

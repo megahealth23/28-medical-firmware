@@ -1,3 +1,4 @@
+#include "report_statistics.h"
 #include "state_module.h"
 #include "mTask.h"
 #include "ring_utc.h"
@@ -13,7 +14,6 @@
 extern NIRAM_t NIramCfg;
 uint16_t daily_mark_step = INVALID_STEP;
 uint32_t s_sys_module_evt;
-uint32_t s_sys_report_evt;
 uint32_t s_sys_connect_evt;
 uint32_t s_sys_ni_flash_evt;
 static uint32_t cur_auto_sleep_start_time;
@@ -79,49 +79,6 @@ void base_module_process_i2c(void *PMsg){
 
 bool base_module_process_ble(uint8_t *pR, uint8_t *out){
     return false;
-}
-
-ret_code_t processHRV(E_REPORT_TYPE type) {
-    if(!HRV_isready_flg())
-        return NRF_ERROR_BUSY;
-    // ret_code_t ret = report_push_data_hrv((uint8_t*)(&HRV_vect[0]), MAX_HRV_CNT*2, type);
-    ret_code_t ret = report_push_data_hrv((uint8_t*)(&HRV_vect[0]), MAX_HRV_CNT, type);
-    // ret = report_push_data_hrv((uint8_t*)(&HRV_vect[MAX_HRV_CNT/2]), MAX_HRV_CNT, type);
-    HRV_cnt_clear();
-    if(ret != NRF_SUCCESS)
-        return ret;
-
-    return NRF_SUCCESS;
-}
-
-
- #define HRV_HEALTH_BLOCK_CNT 200 //200 *sizeof(uint_16) = 400 bytes 
-
-ret_code_t processHRV_1(E_REPORT_TYPE type) {
-    if(hrv_health_process_result_get() != NULL)
-    {
-        NRF_LOG_INFO("hrv_health_process_1 success!!");
-        HRV_Para* hrvHealth = hrv_health_process_result_get();
-        if(hrvHealth != NULL)
-        {
-            for(int i = 0;i < hrvHealth->RR_num;i= i+HRV_HEALTH_BLOCK_CNT)
-            {
-                if(i+HRV_HEALTH_BLOCK_CNT >= hrvHealth->RR_num)
-                {
-                    report_push_data_hrv_daily((uint8_t*)(&hrvHealth->green_RR[i]), (hrvHealth->RR_num - i)*2, type);
-                    break;
-                }
-                else{
-                    report_push_data_hrv_daily((uint8_t*)(&hrvHealth->green_RR[i]), HRV_HEALTH_BLOCK_CNT*2, type);
-                }
-                
-            }
-
-        }
-
-    }
-
-    return NRF_SUCCESS;
 }
 
 uint8_t BASE_type(){
@@ -213,7 +170,8 @@ void temp_read(uint16_t period){
     if(UTC_getClock() % period == 0){
         i2c_init();
         struct tmp117_sensor_data *tmp_pt;
-        read_tmp_value(&tmp_pt, RING_INSIDE_TMP117, true, RING_TMP_ONE_SHOT_MODE);
+        if (read_tmp_value(&tmp_pt, RING_INSIDE_TMP117, true, RING_TMP_ONE_SHOT_MODE) == 0)
+            report_statistics_temp(gCurrent_body_temperature());
         NRF_LOG_INFO("temp_val is %d, temprature:%u", tmp_pt->temp_val, gCurrent_body_temperature());
         tmp_start(RING_TMP_ONE_SHOT_MODE, RING_INSIDE_TMP117);
         i2c_uninit();

@@ -706,10 +706,16 @@ static int8_t set_ppg_conf(uint16_t minjor, struct afe4900_dev *dev)
 				dev->ppg_cfg.regs = ppg_daily_m_vals;
 				break;
 			case AFE4900_DEV_PPG_BP_MODE:
+#ifdef FIXED_CURRENT
+                // No standalone BP register table. PS runs BP on the SpO2 stream.
+                dev->ppg_cfg.regs = NULL;
+                break;
+#else
 				dev->ppg_cfg.cfg_cnt = PPG_PARM_CNT;
 				dev->ppg_cfg.addrs = ppg_m_addrs;
 				dev->ppg_cfg.regs = ppg_bp_m_vals;
 				break;
+#endif
 		}
 	}
 			

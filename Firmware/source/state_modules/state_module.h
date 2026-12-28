@@ -17,7 +17,6 @@
 extern uint8_t accval;
 extern NIRAM_t NIramCfg;
 extern uint32_t s_sys_module_evt;
-extern uint32_t s_sys_report_evt;
 
 MODULE_FUNC_DEF(LP)
 MODULE_FUNC_DEF(CHARG)

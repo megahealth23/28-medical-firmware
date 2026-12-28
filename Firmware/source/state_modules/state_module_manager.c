@@ -1,3 +1,4 @@
+#include "report_statistics.h"
 #include "state_module_manager.h"
 #include "inner_flash_ram.h"
 #include "state_module.h"
@@ -111,6 +112,7 @@ static ret_code_t start_module(E_STATE_MODULE module, bool retry){
         DAILY_init();
     }
     is_module_start = true;
+    report_statistics_mode(UTC_getClock(), cur_module_type());
     return ret;
 }
 
@@ -137,7 +139,9 @@ ret_code_t state_modules_init(){
     nrf_dfu_settings_t *p_dfu_settings = (nrf_dfu_settings_t *)BOOTLOADER_SETTINGS_ADDRESS;                     //
     gRIval.btVer = p_dfu_settings->bootloader_version; // V8 boot should be 3.X ; 2<<4 | 0 = 2.0;
 
-    report_init();
+    if (report_init() != FDS_SUCCESS)
+        NRF_LOG_ERROR("Cannot restore report file");
+    report_statistics_init(UTC_getClock());
     battery_start_check();
     ble_power_update();
 
@@ -206,15 +210,12 @@ static void check_module_state(void){
     }
 }
 
-static void remove_report_and_resume(uint16_t report_id){
-    if (report_remove(report_id) != FDS_SUCCESS)
-        return;
-    if (!waiting_for_space || cur_module_type() != e_DAILY)
-        return;
-    if (get_batt_power_status() != DEV_NORMAL)
-        return;
-    if (fds_m_gc() == FDS_SUCCESS && !is_flash_full())
+static ret_code_t remove_report_and_resume(uint16_t report_id){
+    ret_code_t ret = report_remove(report_id);
+    if (ret == FDS_SUCCESS && waiting_for_space && cur_module_type() == e_DAILY &&
+        get_batt_power_status() == DEV_NORMAL && !report_storage_full())
         state_modules_switch(e_PS, e_report_end_by_user);
+    return ret;
 }
 
 void state_modules_uninit(){
@@ -339,15 +340,14 @@ void state_modules_SYS_process(void *pMsg){
                 state_modules_switch(module, end_type);
             }else if(sub_evt == SYS_REPORT_NEXT){
                 report_send_next();
-            }else if(sub_evt == SYS_DEL_REPORT){
-                uint16_t report_id = (evt & 0x0000FFFF);
-                remove_report_and_resume(report_id);
             }
         break;
         case SYS_ONE_SECOND:{
+            report_statistics_poll(UTC_getClock());
             check_module_state();
-            if (is_module_start)
+            if (is_module_start){
                 NRF_LOG_INFO("Current module: %s", state_str[cur_module_type()]);
+            }
 
             uint32_t _now = UTC_getClock();
             update_steps_per_sec(_now);
@@ -481,12 +481,6 @@ bool switch_module(E_STATE_MODULE module, uint8_t end_type){
     return taskPush(&evt, false) == NRF_SUCCESS;
 }
 
-void try_remove_report(uint16_t report_id){
-    s_sys_report_evt = (SYS_MODULE << 24) | (SYS_DEL_REPORT<<16) | report_id;
-    sEvent evt = { SYS_QID, &s_sys_report_evt};
-    taskPush(&evt, false);
-}
-
 bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
     if(s_state_module.process_ble != NULL){
         if(s_state_module.process_ble(pR, out))
@@ -528,31 +522,14 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 rStatus = MODULE_NOT_ALLOW;
         break;
         case APP_GET_REPORTS_LIST:{
-            if(s_state_module.module_type == NULL){
-                rStatus = MODULE_NOT_ALLOW;
-                break;
-            }
-
-            if(s_state_module.module_type() == e_PS){
-                rStatus = MODULE_NOT_ALLOW;
-                break;
-            }
-
-            //each group has 16 byte
             out[3] = pR[3];
-            uint16_t index = 0;
-            if(pR[3] == 0){
-                index = 0;
-            }else if(pR[3] == 1){
-                index = 16;
-            }else{
+            if (pR[3] > 1){
                 rStatus = REPORT_LIST_OVER;
                 break;
             }
-
-            for(int i = 4; i < 20; i++, index++){
-                out[i] = NIramCfg.sec_report_ids[index];
-            }
+            memset(&out[4], 0, 16);
+            if (!pR[3] && get_current_sec_report_id())
+                out[4] = 1u << REPORT_FILE_ID;
         }
         break;
         case APP_GET_REPORT_BLOCK_CNT:{
@@ -596,13 +573,11 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
         }
         break;
         case APP_DELETE_REPORT:{
-            *((uint16_t*)(&out[3])) = *((uint16_t*)(&pR[3]));
-            uint16_t report_id = *((uint16_t*)(&pR[3]));
-            uint16_t* pLen = (uint16_t*)(&out[7]);
-            uint16_t* pCrc = (uint16_t*)(&out[9]);
-            NRF_LOG_INFO("APP_DELETE_REPORT report id %d", report_id);
-            
-            try_remove_report(report_id);
+            uint16_t id;
+            memcpy(&id, pR + 3, sizeof(id));
+            memcpy(out + 3, &id, sizeof(id));
+            if (remove_report_and_resume(id) != FDS_SUCCESS)
+                rStatus = REPORT_BLOCK_ERR;
         }
         break;
         case APP_SET_TIME_CMD: {// set time

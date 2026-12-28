@@ -160,6 +160,23 @@ ret_code_t fds_m_write(uint8_t* data, uint32_t length, uint16_t file_id, uint16_
     return FDS_ERR_NO_SPACE_IN_FLASH;
 }
 
+ret_code_t fds_m_del_key(uint16_t file_id, uint16_t key){
+    wait_for_fds_ready();
+    fds_record_desc_t desc = {0};
+    fds_find_token_t token = {0};
+    ret_code_t ret = fds_record_find(file_id, key, &desc, &token);
+    if (ret != FDS_SUCCESS)
+        return ret;
+    fds_status = e_fds_deleting;
+    ret = fds_record_delete(&desc);
+    if (ret != FDS_SUCCESS){
+        fds_status = e_fds_idle;
+        return ret;
+    }
+    wait_for_fds_ready();
+    return last_result;
+}
+
 ret_code_t fds_m_del_file(uint16_t file_id){
     wait_for_fds_ready();
     fds_status = e_fds_deleting;
@@ -227,21 +244,25 @@ ret_code_t fds_m_gc(){
     return last_result;
 }
 
-uint16_t fds_file_last_key(uint16_t file_id){
-    uint16_t key = 0;
-
+ret_code_t fds_file_last_key(uint16_t file_id, uint16_t *key){
     fds_record_desc_t desc = {0};
     fds_find_token_t token = {0};
+    ret_code_t ret;
+    uint16_t last = 0;
     wait_for_fds_ready();
-    while (fds_record_find_in_file(file_id, &desc, &token) == FDS_SUCCESS) {
+    while ((ret = fds_record_find_in_file(file_id, &desc, &token)) == FDS_SUCCESS){
         fds_flash_record_t record;
-        if (fds_record_open(&desc, &record) != FDS_SUCCESS)
-            return 0;
-        if (record.p_header->record_key > key)
-            key = record.p_header->record_key;
+        ret = fds_record_open(&desc, &record);
+        if (ret != FDS_SUCCESS)
+            return ret;
+        if (record.p_header->record_key > last)
+            last = record.p_header->record_key;
         fds_record_close(&desc);
     }
-    return key;
+    if (ret != FDS_ERR_NOT_FOUND)
+        return ret;
+    *key = last;
+    return FDS_SUCCESS;
 }
 
 void set_callback(fds_m_handler handler){

@@ -3,22 +3,6 @@
 #include "fds.h"
 
 #pragma pack(1)
-typedef enum e_report_type{
-    e_report_sleep,
-    e_report_daily,
-    e_report_sport,
-    e_report_professional_sleep,
-    e_report_professional_stress,
-    e_report_auto_sport,
-    e_report_low_power_sleep,
-    e_report_unknown,
-} E_REPORT_TYPE;
-
-typedef enum e_report_data_type{
-    e_report_data_min_sec,
-    e_report_data_hrv,
-} E_REPORT_DATA_TYPE;
-
 typedef enum e_report_end_type{
     e_report_end_by_timer,
     e_report_end_by_auto,
@@ -43,23 +27,49 @@ enum
 #pragma pack()
 
 #define INVALID_REPORT_ID           0
-#define REPORT_BUFF_MAX_LEN         512
-
-#define INVALID_HR                  0
-#define INVALID_SPO2                0
-#define INVALID_TEMP                0
-#define INVALID_ACC                 0
 #define INVALID_STEP                0
+#define REPORT_FILE_ID              1u
+#define REPORT_RECORD_VERSION       1u
+#define REPORT_RECORD_MAX_LEN       512u
+#define REPORT_DATA_MAX_COUNT       13u
+#define REPORT_KEY_MAX              0xBFFFu
+#define REPORT_TYPE_STATISTICS      0u
+#define REPORT_TYPE_MODE_CHANGE     1u
 
-#define REPORT_PROTOCOL_ID          3
-
-#pragma  pack(1)
+#pragma pack(1)
+// Shared little-endian BLE and FDS layout.
 typedef struct {
-    uint16_t occupied_len;
-    uint8_t buff[REPORT_BUFF_MAX_LEN];
-}ST_REPORT_BUFF;
+    uint32_t timestamp; // UTC end time or mode entry time
+    uint8_t type, mode, battery, reserved0;
+    uint16_t ps_seconds, offhand_seconds, steps;
+    uint8_t hr_avg, hr_max, hr_min;
+    uint8_t spo2_avg, spo2_max, spo2_min; // 37 + value / 4
+    uint8_t temp_avg, temp_max, temp_min; // 20 + value / 10
+    uint8_t reserved1;
+    uint16_t acc_avg, acc_max, acc_min;
+    uint8_t sbp_avg, sbp_max, sbp_min;
+    uint8_t dbp_avg, dbp_max, dbp_min;
+} ST_REPORT_DATA;
 
+typedef struct {
+    uint16_t version, count;
+    uint32_t reserved;
+    ST_REPORT_DATA data[REPORT_DATA_MAX_COUNT];
+} ST_REPORT_RECORD;
+#pragma pack()
 
-#pragma pack() 
+_Static_assert(sizeof(ST_REPORT_DATA) == 36, "Report sample layout changed");
+_Static_assert(sizeof(ST_REPORT_RECORD) == 476, "FDS block layout changed");
+
+typedef struct {
+    uint32_t sum;
+    uint16_t count, min, max;
+} ST_REPORT_METRIC;
+
+typedef struct {
+    uint32_t window_id;
+    uint16_t ps_seconds, offhand_seconds;
+    ST_REPORT_METRIC hr, spo2, temp, acc, sbp, dbp;
+} ST_REPORT_STATISTICS;
 
 #endif
