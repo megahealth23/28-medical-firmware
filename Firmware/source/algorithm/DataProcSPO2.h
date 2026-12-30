@@ -76,6 +76,8 @@
 #define RR_PROCESS_DATA_NUM (200)
 #define TAIL_RR_PROCESS_DATA_NUM (100)
 #define RR_SPAN (20)//(10)//(15)
+#define RR_SAVE_TIME (10)//minutes
+#define RR_DATA_LEN (200)//
 
 #define LOW_PERFUSION_RATIO_THRESHOLD (50)
 #define VAILD_HEART_RR_LEFT_RIGHT_UP_MIN_VALUE (15)
@@ -96,6 +98,10 @@
 #define MAX_RR (200)
 #define MIN_RR (25)
 
+typedef struct{
+  uint16_t RR_save_len;
+  uint16_t RR_save_data[RR_DATA_LEN];
+}RR_SAVE_DATA;
 
 typedef struct _afe4900_fifo_data {
   struct {
@@ -159,6 +165,7 @@ typedef struct
   int Proccnt;
   AlgData_t Spo2;
   AlgData_t SSpo2;
+  AlgData_t Rmssd;
   uint8_t heartratehist;
   uint8_t heartrate;
   uint8_t Sheartrate;
@@ -253,5 +260,8 @@ int PPG_data_min_value_int(int* PPGData, int dataLen);
 void smooth_data_int(int* frame_data, int smooth_span, int data_len, int* frame_data_smooth);
 void Sleep_PPG_data_RR_get(int* input,int dataLen, int* Acc, int Acclen, AlgProc_Para* AlgPara);
 void Sleep_PPG_data_RR_get_new(int* input,int dataLen, int* Acc, int Acclen, AlgProc_Para* AlgPara);
+
+void proc_daily_track_init(void);
+extern uint8_t afe_dailytrack_proc_wavelate(void);
 
 #endif /* AFE_DRV_H */

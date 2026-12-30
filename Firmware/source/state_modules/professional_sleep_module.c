@@ -220,11 +220,16 @@ void PS_process_i2c(void *pMsg){
             uint8_t ret = SPO2_bufProc_wavelet((void *)pData, data_len);
             FPU_TRACE("SpO2 buffer", ret);
             if (ret == 1) {
+<<<<<<< HEAD
                 afe_spo2_proc_wavelate();
                 FPU_TRACE("SpO2 wavelet", data_len);
                 // Use the existing encoded result only in its normal MATLAB range.
                 if (!g_afe.offhand_flg)
                     report_statistics_optical(g_afe.hr, AlgPara.Spo2 >= 37 ? g_afe.spo2 : 0);
+=======
+                //afe_spo2_proc_wavelate();
+                afe_dailytrack_proc_wavelate();
+>>>>>>> 6d4d2486c2970fff87a48567b6a9b366e3357c50
             }
 
             // send_raw_data(pData, data_len);

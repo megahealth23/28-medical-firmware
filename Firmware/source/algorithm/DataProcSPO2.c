@@ -426,6 +426,8 @@ static void afeproc_init(void)
     dc_adj.flag = 0;
 	g_rr_mean = 0;
     Accproc_init();
+  
+    proc_daily_track_init();
 }
 
 bool afe_breath_init(void)
@@ -5052,6 +5054,659 @@ extern uint8_t afe_spo2_proc_wavelate(void)
         if(g_afe.flag != SPO2_HR_INVALID)
         {
             get_spo2(spo2_red, spo2_infra, spo2_green, red_filter, infra_filter, length_wavelet, AccData, length_accval, &AlgPara);
+
+            if (get_InSleep(HistAcc,HistSpo2,AlgPara.Proccnt)) {
+                g_afe.sleep_status = SLEEP_STAGE;
+            } else {
+                g_afe.sleep_status = WAKE_STAGE;
+            }
+            
+            AlgPara.heartrate = (uint8_t)((AlgPara.heartrate + AlgPara.heartratehist)/2);
+
+//put history hr value
+            AlgPara.heartratehist = AlgPara.Sheartrate;
+            // AlgPara.heartratehist = AlgPara.heartrate;
+            g_afe.hr = AlgPara.heartrate;
+            g_afe.shr = AlgPara.Sheartrate;
+
+#ifdef HRV_RECORD
+            if (RING_AFE_HRV_ON_MODE == (RING_AFE_HRV_ON_MODE & afe_get_work_mode())) {
+      
+//      static uint32_t v = 0;
+//      AlgPara.HrCnt = 64; // Only for test.
+		if(HRV_timestamp == 0)      //add first time stamp
+		{
+                    if(AlgPara.HrCnt > 0)
+                    {
+                        HRV_timestamp = UTC_getClock();
+                    }	
+		}
+		
+                totalHrCnt += AlgPara.HrCnt;
+                for (int i = 0; i < AlgPara.HrCnt; i++) {
+                    if (HRV_cnt < MAXNUM_HRVvect) {
+                        HRV_vect[HRV_cnt] = AlgPara.HrVect[i];
+              //          HRV_vect[HRV_cnt] = (v++) % 256; // 0x01;// Only for test.
+                        HRV_cnt++;
+                    }
+                }
+                send_hrv_data(AlgPara.HrVect, AlgPara.HrCnt);
+            }
+#endif
+            g_afe.Spo2show = data_compress(AlgPara.SSpo2);
+            g_afe.spo2 = data_compress(AlgPara.Spo2);
+            g_afe.tiredflg = AlgPara.tiredflg;
+
+            
+            if((AlgPara.Spo2 != 0 && AlgPara.SSpo2 != 0) && AlgPara.heartrate != 0 && changecnt > 100)
+            {
+                g_afe.flag = SPO2_HR_VALID;
+                
+                if(g_afe.offhand_flg == 0 && tmpmaxtcc < 20)
+                {
+                    spo2valflg = 1;
+                }
+            }
+            else
+            {
+                if(g_afe.flag == SPO2_HR_VALID)
+                {
+                    g_afe.flag = SPO2_HR_READYING;
+                }
+            }
+        }
+        else
+        {
+            g_afe.hr = 0;
+            g_afe.shr = 0;
+            g_afe.spo2 = 0;
+            g_afe.Spo2show = 0;
+            g_afe.sleep_status = 0;
+        }
+
+//breath proc
+        AlgPara.breathrate = (uint8_t)((AlgPara.breathrate + AlgPara.breathratehist)/2);
+        AlgPara.breathratehist = AlgPara.breathrate;
+        g_afe.breathrate = AlgPara.breathrate;
+        //if(breath_flg == 1)
+        //{
+        //    breath_flg = 0;
+        //    BREATH_Proc_shedule(BREATH_fifo.buf,1000,&g_afe.breathrate);
+        //    if(g_afe.flag == SPO2_HR_INVALID | g_afe.hr == 0)
+        //    {
+        //        g_afe.breathrate = 0;
+        //    }
+        //    breathrate_buf[breathrate_cnt] = g_afe.breathrate;
+        //    breathrate_cnt++;
+        //    //NRF_LOG_INFO("breathrate=%d, br_cnt = %d", g_afe.breathrate, BR_cnt);
+            
+        //    if(breathrate_cnt >= MAX_BREATHRATE_BUFSIZE)
+        //    {
+        //        if(BR_timestamp == 0)      //add first time stamp
+        //        {
+        //            BR_timestamp = UTC_getClock();
+        //        }
+        //        if (BR_cnt < MAX_BREATH_CNT) 
+        //        {
+                        
+        //            BR_vect[BR_cnt] = g_afe.breathrate;//get_br_mean(breathrate_buf,breathrate_cnt);
+        //            BR_cnt++;
+        //        }
+        //        breathrate_cnt = 0;
+        //    }
+        //}
+// part 6;before return;
+//********recover of point******
+        fifo32_recover(&spo2_red_fifo,length_recover);
+        fifo32_recover(&spo2_infra_fifo,length_recover);
+        fifo32_recover(&spo2_green_fifo,length_recover);
+        fifo32_recover(&spo2_red_filter,length_recover);
+        fifo32_recover(&spo2_infra_filter,length_recover);
+        //fifo32_recover(&green_health_fifo,HRV_PROCESS_DATA_PERIOD - test_data_num);
+		
+    }
+    //ble_send_persecond();
+    return spo2valflg;
+}
+
+#define DAILY_DATA_PROCESS_PERIOD (200)
+#define PPG_SAMPLE                (100)
+#define RR_SAVE_TIME_PERIOD       (60) //s
+#define DAILY_POINT_RR_SAMPLE_MAX_TIME (22)//S
+#define DAILY_RR_SAVE_TIME_PERIOD_MIN_NUM (20)
+#define DAILY_RMSSD_ALGORITHM_TIME (5)//minutes
+#define DAILY_SAMPLE_TIME (10) //MS
+#define RR_DIFF_MAX_VALUE (150)//(130)
+#define DAILY_POINT_5MINUTES_RR_NUM (30)
+#define DAILY_SLEEP_RR_SAVE_TIME_PERIOD_MIN_NUM (20)
+#define DAILY_SLEEP_SAMPLE_TIME (10) //MS
+
+RR_SAVE_DATA rr_data[RR_SAVE_TIME];
+//RR_SAVE_DATA* rr_data = NULL;//
+uint16_t g_rr_time_cnt = 0;
+RR_SAVE_DATA rr_data_new[RR_SAVE_TIME];
+uint16_t g_RR_save_len_dailyTrack = 0;
+int g_timePeriod_dailyTrack = 0;
+
+
+void proc_daily_track_init(void)
+{
+    g_RR_save_len_dailyTrack = 0;
+    g_timePeriod_dailyTrack = 0;
+
+    g_rr_time_cnt = 0;
+
+    memset(rr_data_new, 0, RR_SAVE_TIME*sizeof(RR_SAVE_DATA));
+
+    memset(rr_data, 0, RR_SAVE_TIME*sizeof(RR_SAVE_DATA));
+}
+//daily process function 
+void get_daily(int *green, int inlen, int16_t *Acc, int Acclen, AlgProc_Para *AlgPara)
+{
+    int Tcc = get_var(Acc, Acclen);
+
+    AlgPara->Acc = Tcc;
+
+    int Marglen = MARLEN;
+    int Waveletlen = inlen - 2 * Marglen;
+
+	//get rr
+    Sleep_PPG_data_RR_get_new(green + Marglen,Waveletlen, Acc, Acclen,AlgPara);
+
+    // rr calculation hr
+
+    for(int num = 0;num < AlgPara->HrCnt - 1;)
+    {
+        if(AlgPara->HrVect[num] == 255 && AlgPara->HrVect[num + 1] == 255)
+        {
+            num = num + 2;
+        }
+        else if(AlgPara->HrVect[num] == 255 && AlgPara->HrVect[num + 1] != 255)
+        {
+            num = num + 3;
+        }
+        else
+        {
+            if(AlgPara->HrVect[num] < MAX_RR && AlgPara->HrVect[num] > MIN_RR)
+            {
+                g_HrRRNum[g_HrRRCnt] = AlgPara->HrVect[num];
+                g_HrRRCnt = g_HrRRCnt + 1;
+                if(g_HrRRCnt >= HR_ALG_RR_NUM)
+                {
+                    g_HrRRCnt = 0;
+                }
+            }
+
+   
+            if(AlgPara->HrVect[num] < BREATH_MAX_RR && AlgPara->HrVect[num] > BREATH_MIN_RR)
+            {
+                // calculation breath rate rr store
+                if(g_BreathRRCnt < BREATH_RATE_ALG_RR_NUM)
+                {
+                    g_breath_rate_rr[g_BreathRRCnt] = AlgPara->HrVect[num];
+                    g_BreathRRCnt = g_BreathRRCnt + 1;
+                }
+                else
+                {
+                    //shift left 1
+                    for(int RRnum = 0;RRnum < BREATH_RATE_ALG_RR_NUM - 1;RRnum++)
+                    {
+                        g_breath_rate_rr[RRnum] = g_breath_rate_rr[RRnum + 1];
+                    }
+                    g_breath_rate_rr[BREATH_RATE_ALG_RR_NUM - 1] = AlgPara->HrVect[num];
+                }
+            }
+
+            num = num + 1;
+        }
+    }
+    if(AlgPara->HrVect[AlgPara->HrCnt - 1] < MAX_RR && AlgPara->HrVect[AlgPara->HrCnt - 1] > MIN_RR)
+    {
+        g_HrRRNum[g_HrRRCnt] = AlgPara->HrVect[AlgPara->HrCnt - 1];
+        g_HrRRCnt = g_HrRRCnt + 1;
+        if(g_HrRRCnt >= HR_ALG_RR_NUM)
+        {
+            g_HrRRCnt = 0;
+        }
+
+        // calculation breath rate rr store
+        if(g_BreathRRCnt < BREATH_RATE_ALG_RR_NUM)
+        {
+            g_breath_rate_rr[g_BreathRRCnt] = AlgPara->HrVect[AlgPara->HrCnt - 1];
+            g_BreathRRCnt = g_BreathRRCnt + 1;
+        }
+        else
+        {
+            //shift left 1
+            for(int num = 0;num < BREATH_RATE_ALG_RR_NUM - 1;num++)
+            {
+                g_breath_rate_rr[num] = g_breath_rate_rr[num + 1];
+            }
+            g_breath_rate_rr[BREATH_RATE_ALG_RR_NUM - 1] = AlgPara->HrVect[AlgPara->HrCnt - 1];
+        }
+
+
+    }
+
+
+    int rrLen = 0;
+    if(g_BreathRRCnt < BREATH_RATE_ALG_RR_NUM)
+    {
+        rrLen = g_BreathRRCnt;
+    }
+    else
+    {
+        rrLen = BREATH_RATE_ALG_RR_NUM;
+    }
+    // rr calculation breath rate
+    uint8_t breathRate = 0;
+    // breath_rate_get(g_breath_rate_rr, rrLen,&breathRate);
+    // breath_rate_get_new(g_breath_rate_rr, rrLen,&breathRate);
+    AlgPara->breathrate = breathRate;
+
+
+    // for(int num = 0;num < AlgPara->HrCnt;num++)
+    // {
+    //     if(AlgPara->HrVect[num] < 200)
+    //     {
+    //         g_HrRRNum[g_HrRRCnt] = AlgPara->HrVect[num];
+    //         g_HrRRCnt = g_HrRRCnt + 1;
+    //         if(g_HrRRCnt >= HR_ALG_RR_NUM)
+    //         {
+    //             g_HrRRCnt = 0;
+    //         }
+    //     }
+
+    // }
+    uint8_t vaild_rr_num = 0;
+    uint16_t RR_mean = 0;
+    for(int num = 0;num < HR_ALG_RR_NUM;num++)
+    {
+        if(g_HrRRNum[num] != 0)
+        {
+            RR_mean = RR_mean + g_HrRRNum[num];
+            vaild_rr_num = vaild_rr_num + 1;
+        }
+    }
+
+    if(vaild_rr_num != 0)
+    {
+        AlgPara->heartrate = 1000*60/(10*RR_mean/vaild_rr_num);
+    }       
+}
+
+void RR_raw_data_process(uint16_t *RR_raw,int RRLen,int* validRRLen)
+{
+    *validRRLen = 0;
+    for (int num = 2;num < RRLen;num++)
+    {
+        if (RR_raw[num] > 200 && *validRRLen >= 1)
+        {
+            RR_raw[*validRRLen] = RR_raw[*validRRLen - 1];
+            *validRRLen = *validRRLen + 1;
+        }
+        else if (RR_raw[num] < 200 && RR_raw[num] > 20)
+        {
+            RR_raw[*validRRLen] = RR_raw[num];
+            *validRRLen = *validRRLen + 1;
+        }
+        else if (RR_raw[num - 1] < 200 && RR_raw[num - 1] > 20 && RR_raw[num - 2] < 200 && RR_raw[num - 2] > 20)
+        {
+            RR_raw[*validRRLen] = (RR_raw[num - 1] + RR_raw[num - 2])/2;
+            *validRRLen = *validRRLen + 1;
+        }
+    }
+
+    for (int num = 1;num < *validRRLen - 1;num++)
+    {
+        if (RR_raw[num] - RR_raw[num - 1] > 10 && RR_raw[num] - RR_raw[num + 1] > 10)
+        {
+            RR_raw[num] = (RR_raw[num - 1] + RR_raw[num + 1]) / 2;
+        }
+        else if (RR_raw[num] - RR_raw[num - 1] < -10 && RR_raw[num] - RR_raw[num + 1] < -10)
+        {
+            RR_raw[num] = (RR_raw[num - 1] + RR_raw[num + 1]) / 2;
+        }
+    }
+
+    float rr_mean = 0;
+    for (int num = 0;num < *validRRLen;num++)
+    {
+        rr_mean = rr_mean + RR_raw[num];
+    }
+    if (*validRRLen != 0)
+    {
+        rr_mean = rr_mean / (*validRRLen);
+    }
+    
+    for (int num = 2;num < *validRRLen - 1;num++)
+    {
+        if (RR_raw[num - 1] - RR_raw[num] > 10 && RR_raw[num] < rr_mean - 20)
+        {
+            RR_raw[num] = (RR_raw[num - 1] + RR_raw[num - 2])/2;
+        }
+    }
+
+
+    rr_mean = 0;
+    for (int num = 0;num < *validRRLen;num++)
+    {
+        rr_mean = rr_mean + RR_raw[num];
+    }
+    if (*validRRLen != 0)
+    {
+        rr_mean = rr_mean / (*validRRLen);
+    }
+
+
+    for (int num = 2; num < *validRRLen - 1; num++)
+    {
+        if (RR_raw[num] - RR_raw[num - 1] > 15 && RR_raw[num - 1] > rr_mean - 10 && RR_raw[num] > 80)
+        {
+            RR_raw[num] = (RR_raw[num - 1] + RR_raw[num - 2]) / 2;
+        }
+    }
+
+}
+
+void RR_process_get_hr(uint8_t module_type,uint8_t*RR_data,uint8_t RRLen,RR_SAVE_DATA*RR_save,uint16_t RR_period_time_cnt,uint16_t* RR_save_len, uint8_t*hr,float* rmssd,int* timePeriod)
+{
+	if(*RR_save_len < RR_DATA_LEN && RRLen + *RR_save_len <= RR_DATA_LEN)
+	{
+		for (int num = 0;num < RRLen;num++)
+		{
+			RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len] = RR_data[num];
+			*RR_save_len = *RR_save_len + 1;
+		}
+		RR_save[RR_period_time_cnt].RR_save_len = *RR_save_len;
+	}
+	
+
+
+
+	// rr analysis
+	uint16_t rr_vaild_cnt = 0;
+
+	if(module_type == 0)
+	{
+		if(*timePeriod <= DAILY_POINT_RR_SAMPLE_MAX_TIME)
+		{
+			for(int num = 0;num < *RR_save_len - 1;)
+			{
+				if(RR_save[RR_period_time_cnt].RR_save_data[num] == 255 && RR_save[RR_period_time_cnt].RR_save_data[num + 1] == 255)
+				{
+					num = num + 2;
+				}
+				else if(RR_save[RR_period_time_cnt].RR_save_data[num] == 255 && RR_save[RR_period_time_cnt].RR_save_data[num + 1] != 255)
+				{
+					num = num + 3;
+				}
+				else
+				{
+					if(RR_save[RR_period_time_cnt].RR_save_data[num] < MAX_RR && RR_save[RR_period_time_cnt].RR_save_data[num] > MIN_RR)
+					{
+						rr_data_new[RR_period_time_cnt].RR_save_data[rr_vaild_cnt] = RR_save[RR_period_time_cnt].RR_save_data[num];
+						rr_vaild_cnt = rr_vaild_cnt + 1;
+					}
+					num = num + 1;
+				}
+			}
+			if (RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1] != 255 && RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1] < MAX_RR && RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1] > MIN_RR)
+			{
+				rr_data_new[RR_period_time_cnt].RR_save_data[rr_vaild_cnt] = RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1];
+				rr_vaild_cnt = rr_vaild_cnt + 1;
+			}
+
+			// *RR_save_len = rr_vaild_cnt;
+			rr_data_new[RR_period_time_cnt].RR_save_len = rr_vaild_cnt;
+		}
+		
+		NRF_LOG_INFO("-------rr_vaild_cnt = %d", rr_vaild_cnt);
+		// rr_data_new[RR_period_time_cnt].RR_save_len = *RR_save_len;
+	}
+	else
+	{
+		for(int num = 0;num < *RR_save_len - 1;)
+		{
+			if(RR_save[RR_period_time_cnt].RR_save_data[num] == 255 && RR_save[RR_period_time_cnt].RR_save_data[num + 1] == 255)
+			{
+				num = num + 2;
+			}
+			else if(RR_save[RR_period_time_cnt].RR_save_data[num] == 255 && RR_save[RR_period_time_cnt].RR_save_data[num + 1] != 255)
+			{
+				num = num + 3;
+			}
+			else
+			{
+				if(RR_save[RR_period_time_cnt].RR_save_data[num] < MAX_RR && RR_save[RR_period_time_cnt].RR_save_data[num] > MIN_RR)
+				{
+					rr_data_new[RR_period_time_cnt].RR_save_data[rr_vaild_cnt] = RR_save[RR_period_time_cnt].RR_save_data[num];
+					rr_vaild_cnt = rr_vaild_cnt + 1;
+				}
+				num = num + 1;
+			}
+		}
+		if (RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1] != 255 && RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1] < MAX_RR && RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1] > MIN_RR)
+		{
+			rr_data_new[RR_period_time_cnt].RR_save_data[rr_vaild_cnt] = RR_save[RR_period_time_cnt].RR_save_data[*RR_save_len - 1];
+			rr_vaild_cnt = rr_vaild_cnt + 1;
+		}
+
+		// *RR_save_len = rr_vaild_cnt;
+		rr_data_new[RR_period_time_cnt].RR_save_len = rr_vaild_cnt;
+		// rr_data_new[RR_period_time_cnt].RR_save_len = *RR_save_len;
+
+		// memcpy(rr_data_new,RR_save,*RR_save_len*sizeof(uint16_t));
+
+	}
+	// memset(rr_data_new,0,RR_SAVE_TIME*sizeof(RR_SAVE_DATA));
+	
+	uint16_t record_rr_len = 0;
+
+	for(int num = 0;num < RR_period_time_cnt;num++)
+	{
+
+		record_rr_len = record_rr_len + rr_data_new[num].RR_save_len;
+
+	}
+
+	int validRRLen = 0;
+	float rmssd_old = 0;
+	uint16_t rr_mean = 0;
+	uint16_t rr_mean_num = 0;
+	uint16_t rr_diff_num = 0;
+	int rr1 = 0;
+	int rr2 = 0;
+	rmssd_old = *rmssd;
+	if(module_type == 0)
+	{
+		if(record_rr_len > DAILY_RR_SAVE_TIME_PERIOD_MIN_NUM)
+		{
+
+			
+			// if(*timePeriod >= DAILY_POINT_RR_SAMPLE_TIME && RR_period_time_cnt >= DAILY_RMSSD_ALGORITHM_TIME)
+			if(*timePeriod == DAILY_POINT_RR_SAMPLE_MAX_TIME && RR_period_time_cnt >= DAILY_RMSSD_ALGORITHM_TIME)
+			{
+
+				RR_raw_data_process(rr_data_new[RR_period_time_cnt].RR_save_data, rr_data_new[RR_period_time_cnt].RR_save_len,&validRRLen);
+				rr_mean = 0;
+				rr_mean_num = 0;
+
+				for(int num = RR_period_time_cnt;num  >= 0;num--)
+				{
+					for(int i = 0;i < rr_data_new[num].RR_save_len;i++)
+					{
+						rr_mean = rr_mean + rr_data_new[num].RR_save_data[i];
+						rr_mean_num = rr_mean_num + 1;
+						if(rr_mean_num >= 3)
+						{
+							break;
+						}
+					}
+					if(rr_mean_num >= 3)
+					{
+						break;
+					}
+				}
+				rr_mean = rr_mean / 3;
+
+				*hr = (uint8_t)(60*1000.0 / (rr_mean*DAILY_SAMPLE_TIME));
+
+				for(int num = RR_period_time_cnt;num  > RR_period_time_cnt - DAILY_RMSSD_ALGORITHM_TIME;num--)
+				{
+					for(int i = 0;i < rr_data_new[num].RR_save_len - 1;i++)
+					{
+						rr1 = rr_data_new[num].RR_save_data[i]*10;
+						rr2 = rr_data_new[num].RR_save_data[i + 1]*10;
+						if(abs(rr1 - rr2) < RR_DIFF_MAX_VALUE)
+						{
+							*rmssd += (rr1 - rr2) * (rr1 - rr2);
+							rr_diff_num = rr_diff_num + 1;
+						}
+
+					}
+
+				}
+				NRF_LOG_INFO("-------rr_diff_num = %d", rr_diff_num);
+				if (rr_diff_num > DAILY_POINT_5MINUTES_RR_NUM)
+				{
+
+					*rmssd = *rmssd / (rr_diff_num - 1);
+					*rmssd = sqrt(*rmssd);
+				}
+				else
+				{
+					*rmssd = 0;
+				}
+				
+				// if(*rmssd == 0)
+				// {
+				// 	*rmssd = rmssd_old;
+				// }	
+
+			}
+		}
+	}
+	else
+	{
+		if(record_rr_len > DAILY_SLEEP_RR_SAVE_TIME_PERIOD_MIN_NUM)
+		{
+			RR_raw_data_process(rr_data_new[RR_period_time_cnt].RR_save_data, rr_data_new[RR_period_time_cnt].RR_save_len,&validRRLen);
+			rr_mean = 0;
+			rr_mean_num = 0;
+
+			for(int num = RR_period_time_cnt;num  >= 0;num--)
+			{
+				for(int i = 0;i < rr_data_new[num].RR_save_len;i++)
+				{
+					rr_mean = rr_mean + rr_data_new[num].RR_save_data[i];
+					rr_mean_num = rr_mean_num + 1;
+					if(rr_mean_num >= 10)
+					{
+						break;
+					}
+				}
+				if(rr_mean_num >= 10)
+				{
+					break;
+				}
+			}
+			
+			rr_mean = rr_mean / 10.0;
+
+			*hr = (uint8_t)(60*1000.0 / (rr_mean*DAILY_SLEEP_SAMPLE_TIME));
+			
+		}
+	}
+}
+
+extern uint8_t afe_dailytrack_proc_wavelate(void)
+{
+    uint8_t spo2valflg = 0;
+    if(LED1readyfor_calc==1 && LED2readyfor_calc == 1 )
+    {
+
+        if(g_ACC_statu == e_acc_EHR)
+        {
+                memcpy(AccData,AccDataRealtime,ACC_13_SAMPLERATE*sizeof(int));
+        }
+		
+        LED1readyfor_calc = 0;
+        LED2readyfor_calc = 0;
+        if(cuinitflag == 1 && g_afe.flag != SPO2_HR_VALID)
+        {
+
+            //g_afe.flag = SPO2_HR_VALID;
+            cuinitflag = 0;
+            startchange = 0;
+            //infrathreslow = 1.5e6;
+            //infrathreshigh = 1.9e6;
+        }	
+// offdac add ready time to 15s
+        if(g_afe.flag != SPO2_HR_INVALID) 
+        {
+            if(changecnt <= 150)
+            {
+                g_afe.flag = SPO2_HR_READYING;				
+            }
+            else if(g_afe.flag != SPO2_HR_VALID)
+            {
+                g_afe.flag = SPO2_HR_VALID;
+            }
+        }	
+
+        int Tcc = get_var(AccData, length_accval);
+        test_Tcc = Tcc;
+        int tmpmaxtcc = Tcc;
+        int tmpmintcc = Tcc;
+        static int datano = 0;
+        if(datano < MS_datalength)
+        {
+            MotionState[datano] = Tcc;
+            datano++;
+        }
+        else
+        {
+            memcpy(MotionState, MotionState + 1, sizeof(int)*(MS_datalength - 1));
+            MotionState[MS_datalength - 1] = Tcc;
+            
+            get_max_min(MotionState+7, MS_datalength-7, &tmpmaxtcc, &tmpmintcc);
+            test_maxtcc = tmpmaxtcc;
+        }
+        
+//        summotionstate = 0;
+//        for (int i = 6; i < MS_datalength; i++)
+//        {
+//            summotionstate += MotionState[i];
+//        }
+
+        uint8_t module_type = 0;
+        if(g_afe.flag != SPO2_HR_INVALID)
+        {
+            get_spo2(spo2_red, spo2_infra, spo2_green, red_filter, infra_filter, length_wavelet, AccData, length_accval, &AlgPara);
+
+            get_daily(spo2_green, length_wavelet, AccData, length_accval, &AlgPara);
+
+            RR_process_get_hr(module_type,AlgPara.HrVect,AlgPara.HrCnt,rr_data,g_rr_time_cnt,&g_RR_save_len_dailyTrack, &AlgPara.heartrate,&AlgPara.Rmssd,&g_timePeriod_dailyTrack);
+
+            g_timePeriod_dailyTrack = g_timePeriod_dailyTrack + DAILY_DATA_PROCESS_PERIOD/PPG_SAMPLE;
+
+            if(g_timePeriod_dailyTrack >= RR_SAVE_TIME_PERIOD)
+            {
+                g_timePeriod_dailyTrack = 0;
+                g_RR_save_len_dailyTrack = 0;
+                g_rr_time_cnt = g_rr_time_cnt + 1;
+                if(g_rr_time_cnt >= RR_SAVE_TIME)
+                {
+                    g_rr_time_cnt = RR_SAVE_TIME - 1;
+                    for(int i = 0; i < RR_SAVE_TIME - 1; i++)
+                    {
+                        memcpy(&rr_data_new[i], &rr_data_new[i + 1],sizeof(RR_SAVE_DATA));
+                    }
+                }
+
+                
+            }
 
             if (get_InSleep(HistAcc,HistSpo2,AlgPara.Proccnt)) {
                 g_afe.sleep_status = SLEEP_STAGE;
