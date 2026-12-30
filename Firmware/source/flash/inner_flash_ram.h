@@ -221,6 +221,10 @@ typedef struct _ring_info_t
 
 #pragma pack()
 
+/**@brief Clear the retained report window for a firmware update. */
+void update_NI_ram_4_dfu(void);
+/**@brief Mark the next startup for DFU report cleanup. */
+void update_NI_flash_nvmc_4_dfu(void);
 void init_NI_flash();
 void initNIRAM();
 void SaveCrash(struct st_dump *dp);

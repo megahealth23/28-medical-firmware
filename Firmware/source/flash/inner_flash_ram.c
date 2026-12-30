@@ -222,6 +222,8 @@ ret_code_t restore_flash_from_dfu(){
             nrf_nvmc_page_erase(0x000EE000-i*0x1000);
         }
 
+        // Clear the full window using the new firmware's structure size.
+        update_NI_ram_4_dfu();
         g_NI_flash.is_dfu = 0;
         g_NI_flash.cur_daily_report_id = INVALID_REPORT_ID;
         g_NI_flash.cur_sec_report_id = INVALID_REPORT_ID;

@@ -65,6 +65,7 @@ void report_statistics_poll(uint32_t now){
         COPY_METRIC(hr);
         COPY_METRIC(spo2);
         COPY_METRIC(temp);
+        COPY_METRIC(breathrate);
         COPY_METRIC(acc);
         COPY_METRIC(sbp);
         COPY_METRIC(dbp);
@@ -100,13 +101,15 @@ void report_statistics_acc(uint16_t value){
         add(&stats->acc, value);
 }
 
-void report_statistics_optical(uint8_t hr, uint8_t spo2){
+void report_statistics_optical(uint8_t hr, uint8_t spo2, uint8_t breathrate){
     if (current_mode != e_PS)
         return;
     if (hr)
         add(&stats->hr, hr);
     if (spo2)
         add(&stats->spo2, spo2);
+    if (breathrate)
+        add(&stats->breathrate, breathrate);
 }
 
 void report_statistics_temp(uint8_t value){

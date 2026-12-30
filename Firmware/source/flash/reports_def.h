@@ -29,7 +29,7 @@ enum
 #define INVALID_REPORT_ID           0
 #define INVALID_STEP                0
 #define REPORT_FILE_ID              1u
-#define REPORT_RECORD_VERSION       1u
+#define REPORT_RECORD_VERSION       2u
 #define REPORT_RECORD_MAX_LEN       512u
 #define REPORT_DATA_MAX_COUNT       13u
 #define REPORT_KEY_MAX              0xBFFFu
@@ -45,7 +45,7 @@ typedef struct {
     uint8_t hr_avg, hr_max, hr_min;
     uint8_t spo2_avg, spo2_max, spo2_min; // 37 + value / 4
     uint8_t temp_avg, temp_max, temp_min; // 20 + value / 10
-    uint8_t reserved1;
+    uint8_t breathrate_avg, breathrate_max, breathrate_min; // breaths/min
     uint16_t acc_avg, acc_max, acc_min;
     uint8_t sbp_avg, sbp_max, sbp_min;
     uint8_t dbp_avg, dbp_max, dbp_min;
@@ -55,11 +55,12 @@ typedef struct {
     uint16_t version, count;
     uint32_t reserved;
     ST_REPORT_DATA data[REPORT_DATA_MAX_COUNT];
+    uint16_t padding; // Room for word alignment when all 13 entries are present.
 } ST_REPORT_RECORD;
 #pragma pack()
 
-_Static_assert(sizeof(ST_REPORT_DATA) == 36, "Report sample layout changed");
-_Static_assert(sizeof(ST_REPORT_RECORD) == 476, "FDS block layout changed");
+_Static_assert(sizeof(ST_REPORT_DATA) == 38, "Report sample layout changed");
+_Static_assert(sizeof(ST_REPORT_RECORD) == 504, "FDS block layout changed");
 
 typedef struct {
     uint32_t sum;
@@ -69,7 +70,7 @@ typedef struct {
 typedef struct {
     uint32_t window_id;
     uint16_t ps_seconds, offhand_seconds;
-    ST_REPORT_METRIC hr, spo2, temp, acc, sbp, dbp;
+    ST_REPORT_METRIC hr, spo2, temp, breathrate, acc, sbp, dbp;
 } ST_REPORT_STATISTICS;
 
 #endif

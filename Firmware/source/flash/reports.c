@@ -45,7 +45,8 @@ static uint16_t write_key;
 static bool ready, storage_changed, full;
 
 static uint32_t record_size(const ST_REPORT_RECORD *r){
-    return offsetof(ST_REPORT_RECORD, data) + r->count * sizeof(ST_REPORT_DATA);
+    // BLE and FDS share the same word-aligned block, including zero padding.
+    return (offsetof(ST_REPORT_RECORD, data) + r->count * sizeof(ST_REPORT_DATA) + 3u) & ~3u;
 }
 
 static ret_code_t read_record(uint16_t key, ST_REPORT_RECORD *r){
