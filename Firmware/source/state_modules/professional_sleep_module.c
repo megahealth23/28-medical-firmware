@@ -181,6 +181,7 @@ void PS_process_sys(void *pMsg){
             //test_spo2++;
 
             report_push_data_sec(g_afe.hr, gCurrent_body_temperature(), accval, g_afe.spo2, INVALID_STEP, e_report_professional_sleep);
+            NRF_LOG_INFO("PS_process_sys spo2:%d, pr:%d",g_afe.spo2,g_afe.hr);
             //static uint8_t rr[200] = {0};
             //static uint8_t ii = 1;
             //memset(rr, ii, sizeof(rr));
@@ -247,7 +248,8 @@ void PS_process_i2c(void *pMsg){
                   
             uint8_t ret = SPO2_bufProc_wavelet((void *)pData, data_len);
             if (ret == 1) {
-                afe_spo2_proc_wavelate();
+                //afe_spo2_proc_wavelate();
+                afe_dailytrack_proc_wavelate();
             }
 
             // send_raw_data(pData, data_len);
