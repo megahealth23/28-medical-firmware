@@ -54,6 +54,7 @@ extern "C"
         APP_GET_REPORTS_LIST        = 0x10, //get reports list, split to 2 packges, sn 0, 1, all data is 32 byte
         APP_GET_REPORT_BLOCK_CNT    = 0x11,
         APP_GET_REPORT_BLOCK        = 0x12,
+        APP_GET_REPORT_ALL          = 0x13,
         RING_SYNC_REPORT_BLOCK      = 0x14,
         APP_DELETE_REPORT           = 0x15,
         APP_SET_DEVICE_SHIP         = 0x17,
@@ -176,6 +177,7 @@ extern "C"
         REPORT_BLOCK_ERR    = 0xC5,
         REPORT_BLOCK_SYNC_ERR    = 0xC6,
         MODULE_NOT_ALLOW    = 0xC7,
+        REPORT_ID_INVALID   = 0xC9,
 
 		DEVICE_UNKNOWN_ERR	= 0xFF,
 	};

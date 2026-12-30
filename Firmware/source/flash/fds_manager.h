@@ -25,7 +25,12 @@ ret_code_t fds_m_read(uint16_t file_id, uint16_t key, uint8_t* pData, uint32_t* 
 ret_code_t fds_m_find(uint16_t file_id, uint16_t key);
 ret_code_t fds_m_gc();
 uint32_t fds_m_free_space();
-/**@brief Find the highest key. Only a successful empty scan yields key zero. */
-ret_code_t fds_file_last_key(uint16_t file_id, uint16_t *key);
+/**@brief Scan the live records of an FDS file. An empty file yields zeroes.
+ * @param[in]  file_id        FDS file to scan.
+ * @param[out] max_key        Highest record key, not the record count.
+ * @param[out] payload_bytes  Total data bytes excluding FDS headers, or NULL to skip.
+ * @return FDS_SUCCESS on success. On failure the outputs are unchanged.
+ */
+ret_code_t fds_file_get_info(uint16_t file_id, uint16_t *max_key, uint32_t *payload_bytes);
 
 #endif

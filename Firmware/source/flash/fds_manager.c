@@ -244,24 +244,29 @@ ret_code_t fds_m_gc(){
     return last_result;
 }
 
-ret_code_t fds_file_last_key(uint16_t file_id, uint16_t *key){
+ret_code_t fds_file_get_info(uint16_t file_id, uint16_t *max_key, uint32_t *payload_bytes){
     fds_record_desc_t desc = {0};
     fds_find_token_t token = {0};
     ret_code_t ret;
     uint16_t last = 0;
+    uint32_t total = 0;
     wait_for_fds_ready();
     while ((ret = fds_record_find_in_file(file_id, &desc, &token)) == FDS_SUCCESS){
         fds_flash_record_t record;
         ret = fds_record_open(&desc, &record);
         if (ret != FDS_SUCCESS)
             return ret;
+        if (payload_bytes)
+            total += 4u * record.p_header->length_words;
         if (record.p_header->record_key > last)
             last = record.p_header->record_key;
         fds_record_close(&desc);
     }
     if (ret != FDS_ERR_NOT_FOUND)
         return ret;
-    *key = last;
+    *max_key = last;
+    if (payload_bytes)
+        *payload_bytes = total;
     return FDS_SUCCESS;
 }
 

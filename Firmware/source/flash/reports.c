@@ -1,6 +1,8 @@
 #include "reports.h"
 #include "fds.h"
 #include "ble_ring.h"
+#include "ble_service.h"
+#include "protocol.h"
 #include "hardfault.h"
 #include "nrf_log.h"
 #include "fds_manager.h"
@@ -10,6 +12,9 @@
 #include <stdlib.h>
 #include "mTask.h"
 #include "tools.h"
+#include "app_util.h"
+
+extern void wdt_feed(void);
 
 #include <stddef.h>
 #include <string.h>
@@ -26,8 +31,10 @@ typedef struct st_report_read_buff{
     uint16_t report_id;
     uint16_t repeat_cnt;
 
-    uint16_t sendmode;
-    uint16_t send_packet;
+    bool sendmode;       // Advance to the next key after a successful 0x12.
+    bool read_all;       // 0x13 adds a final control indication to the stream.
+    bool final_pending;  // Retry only the indication; the last 0x12 was accepted.
+    uint16_t send_packet; // One-based FDS key, not the BLE fragment number.
     uint16_t packet_cnt; // Last key in the snapshot acknowledged by APP_DELETE_REPORT
 } ST_REPORT_READ_BUFF;
 
@@ -62,7 +69,7 @@ static void reset_reader(void){
 ret_code_t report_init(void){
     reset_reader();
     ready = false;
-    ret_code_t scan = fds_file_last_key(REPORT_FILE_ID, &write_key);
+    ret_code_t scan = fds_file_get_info(REPORT_FILE_ID, &write_key, NULL);
     if (scan != FDS_SUCCESS)
         return scan;
     if (write_key > REPORT_KEY_MAX)
@@ -141,6 +148,7 @@ ret_code_t reports_clear_all(void){
 
 ret_code_t report_remove(uint16_t id){
     uint16_t end = report_read_buff.packet_cnt;
+    NRF_LOG_INFO("0x15 id=%u snapshot_end=%u last_key=%u", id, end, write_key);
     if (!ready || id != REPORT_FILE_ID || !end || end > write_key)
         return REPORT_ERR_ID_INVALID;
     if (end == write_key)
@@ -174,17 +182,20 @@ ret_code_t report_remove(uint16_t id){
     return fds_m_gc();
 }
 
-uint16_t report_start_read_file(uint16_t id){
+uint16_t report_start_read_file(uint16_t id, uint32_t *bytes){
     if (id != REPORT_FILE_ID || !ready || !write_key)
+        return 0;
+    uint16_t last;
+    if (fds_file_get_info(id, &last, bytes) != FDS_SUCCESS || !last || last != write_key)
         return 0;
     reset_reader();
     report_read_buff.report_id = id;
-    report_read_buff.packet_cnt = write_key;
+    report_read_buff.packet_cnt = last;
     storage_changed = true;
-    return write_key;
+    return last;
 }
 
-ret_code_t report_start_read_block(uint16_t id, uint16_t key, uint16_t *len, uint16_t *crc){
+static ret_code_t load_block(uint16_t id, uint16_t key, uint16_t *len, uint16_t *crc){
     if (!id || id != report_read_buff.report_id)
         return REPORT_ERR_ID_INVALID;
     uint16_t packet = key ? key : report_read_buff.send_packet + 1;
@@ -198,24 +209,49 @@ ret_code_t report_start_read_block(uint16_t id, uint16_t key, uint16_t *len, uin
     if (ret != FDS_SUCCESS)
         return ret;
 
-    report_read_buff.sendmode = key == 0;
     report_read_buff.send_packet = packet;
     report_read_buff.repeat_cnt = REPORT_BLOCK_SYNC_REPEAT_CNT_MAX;
     report_read_buff.buff_len = record_size(&block);
     report_read_buff.occupied_len = 0;
     memcpy(report_read_buff.buff, &block, report_read_buff.buff_len);
-    report_read_buff.crc = htons(crc16_xmodem(report_read_buff.buff, report_read_buff.buff_len));
+    // Sum the record header and entries once. The 0x14 fragment prefixes are excluded.
+    report_read_buff.crc = crc16_sum(report_read_buff.buff, report_read_buff.buff_len);
+    NRF_LOG_INFO("report load id=%u key=%u/%u bytes=%u sum=0x%04X",
+                 id, packet, report_read_buff.packet_cnt, report_read_buff.buff_len, report_read_buff.crc);
     if (len)
-        memcpy(len, &report_read_buff.buff_len, sizeof(*len));
+        *len = report_read_buff.buff_len;
     if (crc)
-        memcpy(crc, &report_read_buff.crc, sizeof(*crc));
+        uint16_big_encode(report_read_buff.crc, (uint8_t *)crc);
     return FDS_SUCCESS;
+}
+
+ret_code_t report_start_read_block(uint16_t id, uint16_t key, uint16_t *len, uint16_t *crc){
+    ret_code_t ret = load_block(id, key, len, crc);
+    if (ret == FDS_SUCCESS){
+        report_read_buff.sendmode = key == 0;
+        report_read_buff.read_all = false;
+        report_read_buff.final_pending = false;
+    }
+    return ret;
+}
+
+ret_code_t report_start_read_all(void){
+    // Reuse the 0x11 snapshot even if a new key was appended before 0x13.
+    if (!report_read_buff.report_id && !report_start_read_file(REPORT_FILE_ID, NULL))
+        return REPORT_ERR_ID_INVALID;
+    ret_code_t ret = report_start_read_block(report_read_buff.report_id, 1, NULL, NULL);
+    if (ret == FDS_SUCCESS){
+        report_read_buff.read_all = true;
+        report_read_buff.sendmode = true;
+    }
+    return ret;
 }
 
 void report_start_sync_block(){
     startReportTimer(2);
 }
 
+// On entry *len is the fragment capacity. Zero on return means send the 0x12 trailer.
 void report_read_block_buff(uint8_t* pData, uint32_t* len){
     if(*len+report_read_buff.occupied_len > report_read_buff.buff_len){
         *len = report_read_buff.buff_len - report_read_buff.occupied_len;
@@ -229,6 +265,7 @@ void report_read_block_buff(uint8_t* pData, uint32_t* len){
     NRF_LOG_INFO("report_read_block_buff savedcnt: %d, len = %d", report_read_buff.occupied_len,(*len));
 }
 
+// A rejected 0x14 did not consume data. Retry from the same byte offset.
 void report_read_block_roll_back(uint32_t len){
     report_read_buff.occupied_len -= len;
 }
@@ -238,40 +275,60 @@ static void queue_next(void){
     static uint32_t event = (SYS_MODULE << 24) | (SYS_REPORT_NEXT << 16);
     sEvent tx = {SYS_QID, &event};
     next_pending = true;
-    if (taskPush(&tx, false) != NRF_SUCCESS)
+    if (taskPush(&tx, false) != NRF_SUCCESS){
+        NRF_LOG_INFO("SYS_REPORT_NEXT queue full, retry after key=%u", report_read_buff.send_packet);
         startReportTimer(1);
+    }
 }
 
 void report_send_next(void){
     if (!next_pending)
         return;
     next_pending = false;
-    if (report_start_read_block(report_read_buff.report_id, 0, NULL, NULL) != NRF_SUCCESS)
+    ret_code_t ret = load_block(report_read_buff.report_id, 0, NULL, NULL);
+    if (ret != NRF_SUCCESS){
+        NRF_LOG_INFO("report next key=%u read failed ret=0x%X", report_read_buff.send_packet + 1, ret);
+        ++report_read_buff.send_packet; // Identify the failed key in the error frame.
         report_read_buff.repeat_cnt = 0;
+    }
     startReportTimer(1);
 }
 
-void report_timeout_handler(void * p_context){
-    if (!report_read_buff.report_id)
+// A busy control point must never spin inside the timer interrupt.
+static void send_report_status(void){
+    uint8_t d[20] = {0};
+    d[0] = report_read_buff.read_all ? APP_GET_REPORT_ALL : APP_GET_REPORT_BLOCK;
+    d[1] = get_ble_msg_sn();
+    d[2] = report_read_buff.final_pending ? CMD_SUCCESS : REPORT_BLOCK_SYNC_ERR;
+    if (!report_read_buff.final_pending){
+        uint16_encode(report_read_buff.report_id, d + 3);
+        uint16_encode(report_read_buff.send_packet, d + 5);
+    }
+    ret_code_t ret = report_read_buff.read_all ? ring_indicate_try(d, sizeof(d))
+                                              : ring_notify(d, sizeof(d));
+    NRF_LOG_INFO("report status cmd=0x%02X sn=%u status=0x%02X key=%u hvx=0x%X",
+                 d[0], d[1], d[2], report_read_buff.send_packet, ret);
+    if (ret == NRF_ERROR_BUSY || ret == NRF_ERROR_RESOURCES){
+        startReportTimer(1);
         return;
+    }
+    report_read_buff.final_pending = false;
+    stopReportTimer();
+}
+
+void report_timeout_handler(void * p_context){
+    if (!report_read_buff.report_id || !ring_notify_enabled()){
+        NRF_LOG_INFO("report stopped, no active report or notify disabled, key=%u", report_read_buff.send_packet);
+        next_pending = false;
+        stopReportTimer();
+        return;
+    }
     if (next_pending){
         queue_next();
         return;
     }
-    if(report_read_buff.repeat_cnt == 0){
-        uint8_t d[20] = {0};
-        d[0] = APP_GET_REPORT_BLOCK;
-        d[1] = get_ble_msg_sn();
-        d[2] = REPORT_BLOCK_SYNC_ERR;
-        *((uint16_t*)(&d[3])) = report_read_buff.report_id;
-        *((uint16_t*)(&d[5])) = report_read_buff.send_packet;
-        ret_code_t ret = ring_notify(d, 20);
-        if(ret != NRF_SUCCESS){
-            startReportTimer(1);
-            return;
-        }
-
-        stopReportTimer();
+    if (report_read_buff.final_pending || !report_read_buff.repeat_cnt){
+        send_report_status();
         return;
     }
 
@@ -287,15 +344,19 @@ void report_timeout_handler(void * p_context){
     uint32_t len = mtu - 1;
     report_read_block_buff(&pData[1], &len);
     if(len == 0){
-        static uint8_t d[20] = {0};
+        // 0x12: command, current APP SN, status, ID (LE16), key (LE16), sum (BE16).
+        uint8_t d[20] = {0};
         d[0] = APP_GET_REPORT_BLOCK;
         d[1] = get_ble_msg_sn();
         d[2] = CMD_SUCCESS;
-        *((uint16_t*)(&d[3])) = report_read_buff.report_id;
-        *((uint16_t*)(&d[5])) = report_read_buff.send_packet;
-        *((uint16_t*)(&d[7])) = report_read_buff.crc;
+        uint16_encode(report_read_buff.report_id, d + 3);
+        uint16_encode(report_read_buff.send_packet, d + 5);
+        // ZG59 sends the checksum high byte first, unlike the ID and key.
+        uint16_big_encode(report_read_buff.crc, d + 7);
         ret_code_t ret1 = ring_notify(d, 20);
         if(ret1 != NRF_SUCCESS){
+            NRF_LOG_INFO("0x12 notify failed sn=%u key=%u hvx=0x%X retries=%u",
+                         d[1], report_read_buff.send_packet, ret1, report_read_buff.repeat_cnt);
             if(ret1 != NRF_ERROR_RESOURCES){
                 report_read_buff.repeat_cnt--;
             }
@@ -303,11 +364,15 @@ void report_timeout_handler(void * p_context){
             startReportTimer(1);
             return;
         }
-        NRF_LOG_INFO("-- notify 0x12 succ report id %d,send packet %d\r\n", report_read_buff.report_id, report_read_buff.send_packet);
+        NRF_LOG_INFO("notify 0x12 succ id=%u key=%u sn=%u sum=0x%04X",
+                     report_read_buff.report_id, report_read_buff.send_packet, d[1], report_read_buff.crc);
 
         if (report_read_buff.sendmode && report_read_buff.send_packet < report_read_buff.packet_cnt)
             queue_next();
-        else
+        else if (report_read_buff.read_all){
+            report_read_buff.final_pending = true;
+            send_report_status();
+        } else
             stopReportTimer();
         return;
     }

@@ -7,6 +7,7 @@
  * @version
  * @brief
  */
+#include "source/fpu_trace.h"
 #include "ring_startup.h"
 #include "fds.h"
 #include "mTask.h"
@@ -27,7 +28,9 @@ extern struct tmp_signal_s tmp1_signal;
  * @details If there is no pending log operation, then sleep until next the next event occurs.
  */
 void idle_state_handle(void) {
+  FPU_TRACE("idle", 0);
   if (NRF_LOG_PROCESS() == false) {
+    FPU_TRACE("sleep", 0);
     nrf_pwr_mgmt_run();
   }
 }

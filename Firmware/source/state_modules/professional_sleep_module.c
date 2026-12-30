@@ -1,4 +1,5 @@
 #include "state_module.h"
+#include "../fpu_trace.h"
 #include "ring_afe.h"
 #include "nrf_log.h"
 #include "ble_ring.h"
@@ -36,6 +37,7 @@ static void ps_bp_process_fifo(const struct afe4900_sensor_data *frames, int16_t
         mega_bp_step_trimmed(green, 0, 0, 0, PS_BP_TEST_SBP, PS_BP_TEST_DBP,
                              false, PS_BP_SAMPLE_RATE_HZ, ps_bp_reset_pending,
                              &sbp, &dbp, &need_calibration);
+        FPU_TRACE("BP output", green);
         ps_bp_reset_pending = false;
         ps_bp_probe.need_calibration |= need_calibration;
     }
@@ -191,6 +193,7 @@ void PS_process_i2c(void *pMsg){
             if (2 == GET_OP_PARM(evt)) {
                 NRF_LOG_INFO("PS_process_i2c int 2 wait_isr");
                 uint8_t ret = read_axis(e_acc_SPO2); // Read ACC data and save them to SpO2, EHR or Step buffer.
+                FPU_TRACE("ACC", ret);
                 if (0 != ret) {
                     acc_start(IMU_SPO2);
                 }
@@ -213,9 +216,12 @@ void PS_process_i2c(void *pMsg){
                 break;
             }
                   
+            FPU_TRACE("AFE", data_len);
             uint8_t ret = SPO2_bufProc_wavelet((void *)pData, data_len);
+            FPU_TRACE("SpO2 buffer", ret);
             if (ret == 1) {
                 afe_spo2_proc_wavelate();
+                FPU_TRACE("SpO2 wavelet", data_len);
                 // Use the existing encoded result only in its normal MATLAB range.
                 if (!g_afe.offhand_flg)
                     report_statistics_optical(g_afe.hr, AlgPara.Spo2 >= 37 ? g_afe.spo2 : 0);
@@ -230,6 +236,7 @@ void PS_process_i2c(void *pMsg){
     i2c_uninit();
 #ifdef PS_BP_EXPERIMENT
     if (data_len > 0) {
+        FPU_TRACE("before BP", data_len);
         ps_bp_process_fifo(pData, data_len);
     }
 #endif

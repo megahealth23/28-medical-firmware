@@ -1,4 +1,5 @@
 #include "mega_bp_step_trimmed.h"
+#include "../../fpu_trace.h"
 #include <float.h>
 
 /* Spectral magnitudes are nonnegative. Preserve the limiting comparison for
@@ -996,6 +997,7 @@ static void bp_algo(const int data_in[4], float original_ppg, const float
                  i_input_params_struct_pre_filte, input_params_struct_r_f_h_h,
                  ppg_clean, &first_BP, acc_recursive_std, ppg_recursive_std,
                  &ppg, &pleth_lif_mar, &sheerit_mar);
+  FPU_TRACE("BP filtering", original_ppg);
   b_fft_index = 0;
   b_ppg_buff_first_loop_flag = 0;
   if ((!fft_index_not_empty) || input_params_struct_r_f_h_h) {
@@ -1053,6 +1055,7 @@ static void bp_algo(const int data_in[4], float original_ppg, const float
                 input_params_struct_r_f_h_h,
                 input_params_struct_r_f_h_s, false, b_bp_init_reset_flag,
                 &first_BP, &first_bp_flag, ppg_fft, bp_from_fft_flag);
+  FPU_TRACE("BP first estimate", original_ppg);
   if (b_new_init_bp > 0) {
     first_BP = (float)b_new_init_bp / 60.0F / 1.25F;
     new_init_bp_static = true;
@@ -4511,6 +4514,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
   }
 
   if (guard1) {
+    FPU_TRACE("BP setup", ppg);
     for (i = 0; i < 5; i++) {
       fv10[i] = b_bpf_s[i];
       fv11[i] = a_bpf_s[i];
@@ -4538,6 +4542,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
       snr_fft = 0.0F;
     }
 
+    FPU_TRACE("BP SNR", ppg);
     c_ppg[0] = ppg;
     c_ppg[1] = acc1;
     c_ppg[2] = acc2;
@@ -4553,6 +4558,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
             mega_bp_rst_h, mega_bp_rst_s, new_init_bp, bp_init_reset_flag,
           &bp_kzd, &right_save, &ppg_clean, &ppg_sig, &acc_std,
             &ppg_std, ppg_fft, &bp_algo_params_r_f_h_s, &bp_fft_flag);
+    FPU_TRACE("BP tracking", ppg);
     acc_std = 1.0F;
 
     bp_init_reset_flag = false;
@@ -4598,6 +4604,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
     calc_bp_p(bpf_sig2(fv10, fv11, (float)ppg, reset_flag_peaks), bpf_sig3(fv14,
                fv15, (float)ppg, reset_flag_peaks), reset_flag_peaks, &bp_peaks,
               &ppg_noise, b_ppg_buff);
+    FPU_TRACE("BP peak intervals", ppg);
     bp_fft_flag = false;
     if (acc_std < 10.0F) {
       reset_flag_peaks = false;
@@ -4809,6 +4816,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
         fft_buff_to_use[i + 1];
     }
 
+    FPU_TRACE("BP peak selection", ppg);
     memcpy(&Y_fft[0], &fft_buff_to_use[0], 129U * sizeof(float));
     for (i = 0; i < 13; i++) {
       fft_buff_to_use[i] = 0.0F;
@@ -4914,6 +4922,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
       ppg_sig = ratio_fft < FLT_MAX / 40.0F ? ratio_fft * 40.0F : FLT_MAX;
     }
     ppg_noise = ppg_sig;
+    FPU_TRACE("BP FFT ratio", ppg);
     if (rt_roundd((double)(unsigned char)((unsigned int)right_save - b_left_save)
                   / 129.0) > 0.3) {
       ppg_sig = snr_fft_new_prev;
@@ -5033,6 +5042,7 @@ void mega_bp_step_trimmed(int ppg, short acc1, short acc2, short acc3,
       bad_snr_flag_count++;
     }
 
+    FPU_TRACE("BP selection", ppg);
     snr_fft_new_prev = ppg_sig;
     if ((bp_kzd > 0) && first_time_bp) {
       first_bp_val = bp_kzd;

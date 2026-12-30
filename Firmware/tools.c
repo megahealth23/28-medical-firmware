@@ -43,6 +43,14 @@ mac_ntoh(unsigned char *addr)
 
 
 
+uint16_t crc16_sum(uint8_t *data, int32_t len) {
+    uint16_t sum = 0;
+    for(int i = 0; i < len; i++) {
+        sum += data[i];
+    }
+    return sum;
+}
+
 /****************************Info********************************************** 
  * Name:    CRC-16/XMODEM       x16+x12+x5+1 
  * Width:	16 

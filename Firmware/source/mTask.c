@@ -9,6 +9,19 @@
 #include "nrf_queue.h"
 #include "nrf_log.h"
 #include "mTask.h"
+#include "fpu_trace.h"
+
+#ifdef DEBUG
+#include <stdio.h>
+void ring_fpu_fault(const char *stage, unsigned flags, int value)
+{
+    static bool reported;
+    if (!reported) {
+        reported = true;
+        printf("FPU first: %s flags=0x%x value=%d\n", stage, flags, value);
+    }
+}
+#endif
 
 typedef struct _taskProc
 {
@@ -96,7 +109,9 @@ void taskProcess(void)
             NRF_LOG_INFO("task process critical");
 			if (handle.evt > 0) {
 				if (m_process[handle.evt - 1].cb) {
+					FPU_TRACE("before task", handle.evt);
 					m_process[handle.evt - 1].cb(handle.payload);
+					FPU_TRACE("after task", handle.evt);
 				}
 			}
 		}
@@ -107,7 +122,9 @@ void taskProcess(void)
                 NRF_LOG_INFO("task process system evt: %d", handle.evt);
 				if (m_process[handle.evt - 1].cb) {
                     NRF_LOG_INFO("task process system evt: %d succ", handle.evt);
+					FPU_TRACE("before task", handle.evt);
 					m_process[handle.evt - 1].cb(handle.payload);
+					FPU_TRACE("after task", handle.evt);
 				}
 			}
 		}

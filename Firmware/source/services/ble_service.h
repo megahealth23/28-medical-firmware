@@ -55,7 +55,7 @@ extern "C"
 
 #define ADV_RING_TYPE                       2
 #define ADV_MENUFACTURER                    2
-#define ADV_PROTOCOL_VERSION                2
+#define ADV_PROTOCOL_VERSION                4
 
 #define MIN_CONN_INTERVAL	MSEC_TO_UNITS(/*400*/7.5, UNIT_1_25_MS)	/**< Minimum acceptable connection interval (0.4 seconds). */
 #define MAX_CONN_INTERVAL	MSEC_TO_UNITS(650, UNIT_1_25_MS)           /**< Maximum acceptable connection interval (0.65 second). */
@@ -181,6 +181,9 @@ extern uint8_t PRIVATE_PAIR_AES_KEY[SOC_ECB_KEY_LENGTH];
 	uint8_t aux_max_len(void);
 	uint32_t ring_notify(uint8_t* msg, uint16_t len);
 	uint32_t aux_raw_notify(uint8_t* msg, uint16_t len);
+    /** Try once from a timer callback. Retry a busy indication on the next tick. */
+    uint32_t ring_indicate_try(uint8_t *data, uint16_t len);
+    bool ring_notify_enabled(void);
 	uint32_t ring_indicate(uint8_t *ind_data, uint16_t ind_len);
 	bool ring_connparam_update(ble_gap_conn_params_t *p_new_params);
 	void connpriority_request(enum mr_conn_speed_t conn_speed);

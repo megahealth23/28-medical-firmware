@@ -11,3 +11,5 @@ FactoryScripts/qrcode.png
 FactoryScripts-*
 Firmware/project/SES/Ring8.emSession
 BootLoader/secure_bootloader/pca10056_ble/ses/Output/
+*.xlsx
+zg29_report.py

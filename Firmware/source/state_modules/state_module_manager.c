@@ -1,4 +1,5 @@
 #include "report_statistics.h"
+#include "app_util.h"
 #include "state_module_manager.h"
 #include "inner_flash_ram.h"
 #include "state_module.h"
@@ -521,7 +522,9 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
             } else if (!switch_module(e_DAILY, e_report_end_by_user))
                 rStatus = MODULE_NOT_ALLOW;
         break;
+        // 0x10: each group contains 16 bytes of report ID bits. Only file 1 exists.
         case APP_GET_REPORTS_LIST:{
+            NRF_LOG_INFO("APP_GET_REPORTS_LIST sn=%u group=%u", pR[1], pR[3]);
             out[3] = pR[3];
             if (pR[3] > 1){
                 rStatus = REPORT_LIST_OVER;
@@ -532,50 +535,66 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 out[4] = 1u << REPORT_FILE_ID;
         }
         break;
+        // 0x11 response: ID[3:4], block count[5:6], payload bytes[7:10], all LE.
         case APP_GET_REPORT_BLOCK_CNT:{
-            NRF_LOG_INFO("APP_GET_REPORT_BLOCK_CNT receive 0x%02X ox%02X", pR[3], pR[4]);
-            *((uint16_t*)(&out[3])) = *((uint16_t*)(&pR[3]));
-            uint16_t report_id = *((uint16_t*)(&pR[3]));
-            NRF_LOG_INFO("APP_GET_REPORT_BLOCK_CNT report id %d", report_id);
-            uint16_t block_cnt = report_start_read_file(report_id);
-            if(block_cnt <= 0){
+            NRF_LOG_INFO("APP_GET_REPORT_BLOCK_CNT receive 0x%02X 0x%02X", pR[3], pR[4]);
+            uint16_t report_id = uint16_decode(pR + 3);
+            uint32_t bytes = 0;
+            uint16_encode(report_id, out + 3);
+            uint16_t blocks = report_start_read_file(report_id, &bytes);
+            NRF_LOG_INFO("APP_GET_REPORT_BLOCK_CNT report id %u sn=%u blocks=%u bytes=%u",
+                         report_id, pR[1], blocks, bytes);
+            if (!blocks){
                 rStatus = REPORT_IS_NULL;
                 break;
             }
-            
-            *((uint16_t*)(&out[5])) = block_cnt;
+            uint16_encode(blocks, out + 5);
+            uint32_encode(bytes, out + 7);
+        }
+        break;
+        // 0x13: success is indicated only after the last 0x12 block notification.
+        case APP_GET_REPORT_ALL:{
+            NRF_LOG_INFO("APP_GET_REPORT_ALL sn=%u", pR[1]);
+            ret_code_t ret = report_start_read_all();
+            NRF_LOG_INFO("report_start_read_all sn=%u ret=0x%X", pR[1], ret);
+            if (ret != NRF_SUCCESS){
+                rStatus = ret == REPORT_ERR_ID_INVALID ? REPORT_ID_INVALID : REPORT_BLOCK_ERR;
+                break;
+            }
+            rStatus = CMD_NO_RETURN;
+            report_start_sync_block();
         }
         break;
         case APP_GET_REPORT_BLOCK:{
-            rStatus = CMD_NO_RETURN;
-            *((uint16_t*)(&out[3])) = *((uint16_t*)(&pR[3]));
-            *((uint16_t*)(&out[5])) = *((uint16_t*)(&pR[5]));
-            uint16_t report_id = *((uint16_t*)(&pR[3]));
-            uint16_t block = *((uint16_t*)(&pR[5]));
-            uint16_t* pLen = (uint16_t*)(&out[7]);
-            uint16_t* pCrc = (uint16_t*)(&out[9]);
-            NRF_LOG_INFO("report_start_read_block report id %d, block %d", report_id, block);
-            uint8_t blockret = report_start_read_block(report_id, block, pLen, pCrc);
-            if(blockret != NRF_SUCCESS){
-                rStatus = REPORT_BLOCK_ERR;
-                *((uint16_t*)(&out[1])) = blockret;
+            uint16_t report_id = uint16_decode(pR + 3);
+            uint16_t block = uint16_decode(pR + 5);
+            uint16_encode(report_id, out + 3);
+            uint16_encode(block, out + 5);
+            NRF_LOG_INFO("report_start_read_block report id %u, block %u sn=%u", report_id, block, pR[1]);
+            ret_code_t ret = report_start_read_block(report_id, block, NULL, NULL);
+            if (ret != NRF_SUCCESS){
+                rStatus = ret == REPORT_ERR_ID_INVALID ? REPORT_ID_INVALID : REPORT_BLOCK_ERR;
+                NRF_LOG_INFO("0x12 read failed ret=0x%X status=0x%02X", ret, rStatus);
+                // The common response below sends this error once. For debug reference:
                 //uint8_t d[20] = {0};
                 //d[0] = APP_GET_REPORT_BLOCK;
                 //d[1] = get_ble_msg_sn();
                 //d[2] = REPORT_BLOCK_ERR;
-                //*((uint16_t*)(&d[3])) = report_id;
-                //*((uint16_t*)(&d[5])) = block;
-                //ring_indicate(d, 20); 
+                //uint16_encode(report_id, d + 3);
+                //uint16_encode(block, d + 5);
+                //ring_indicate(d, 20);
                 break;
             }
+            rStatus = CMD_NO_RETURN;
             report_start_sync_block();
-            NRF_LOG_INFO("0x12 test:report_start_read_block report end");
+            NRF_LOG_INFO("0x12 report_start_read_block complete, sync scheduled");
         }
         break;
+        // 0x15 acknowledges only the frozen keys. Later writes survive deletion.
         case APP_DELETE_REPORT:{
-            uint16_t id;
-            memcpy(&id, pR + 3, sizeof(id));
-            memcpy(out + 3, &id, sizeof(id));
+            uint16_t id = uint16_decode(pR + 3);
+            uint16_encode(id, out + 3);
+            NRF_LOG_INFO("APP_DELETE_REPORT report id %u sn=%u", id, pR[1]);
             if (remove_report_and_resume(id) != FDS_SUCCESS)
                 rStatus = REPORT_BLOCK_ERR;
         }

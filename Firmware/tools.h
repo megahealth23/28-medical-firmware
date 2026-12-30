@@ -21,5 +21,6 @@ uint16_t ntohs(uint16_t ns);
 
 char * mac_ntoh(unsigned char *addr);
 uint16_t crc16_xmodem(uint8_t *data, int32_t len);
+uint16_t crc16_sum(uint8_t *data, int32_t len);
 
 #endif

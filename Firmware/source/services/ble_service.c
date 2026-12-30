@@ -502,8 +502,8 @@ static void ble_evt_handler(ble_evt_t const *p_ble_evt, void *p_context) {
     on_read(NULL);
 #endif
 
-        ringPairStart();
-        connect_crtl.isPaired = false;
+        //ringPairStart();
+        connect_crtl.isPaired = true;
 
         s_sys_connect_evt = (SYS_MODULE << 24) | (SYS_BLE_CONNECT<<16);
         sEvent evt = { SYS_QID, &s_sys_connect_evt};
@@ -847,14 +847,11 @@ uint8_t aux_max_len(void) {
   }
 }
 
-uint32_t ring_indicate(uint8_t *ind_data, uint16_t ind_len) {
+uint32_t ring_indicate_try(uint8_t *ind_data, uint16_t ind_len) {
   uint32_t err_code = NRF_ERROR_INVALID_STATE;
   ble_ring_t *p_ring = &m_ring;
 
   // Send value if connected and notifying.
-
-  	NRF_LOG_INFO("ind_data[0]=0x%2X, ind_data[2]=0x%2X, ind_data[3]=0x%2X,  ind_data[4]=0x%2X",
-  		ind_data[0], ind_data[2], ind_data[3], ind_data[4]);
 
   if ((p_ring->conn_handle != BLE_CONN_HANDLE_INVALID)) {
 
@@ -868,25 +865,32 @@ uint32_t ring_indicate(uint8_t *ind_data, uint16_t ind_len) {
     hvx_params.p_len = &ind_len;
     hvx_params.p_data = ind_data;
 
-    // err_code = sd_ble_gatts_hvx(p_ring->conn_handle, &hvx_params);
-    //		NRF_LOG_INFO("ring_indicate err_code=%d, ind_data[0]=%2X, ind_data[2]=%2X, len=%d",
-    //			err_code, ind_data[0], ind_data[2], *(hvx_params.p_len));
-
-    do {
-      err_code = sd_ble_gatts_hvx(p_ring->conn_handle, &hvx_params);
-      // m_trans_queue_full = true;
-      /*
-      if ((err_code != NRF_SUCCESS) && (err_code != NRF_ERROR_BUSY)) {
-              buffer_enqueue(ind_data, ind_len);
-      }
-      */
-    } while (err_code == NRF_ERROR_BUSY);
-
-  } else {
-    err_code = NRF_ERROR_INVALID_STATE;
+    err_code = sd_ble_gatts_hvx(p_ring->conn_handle, &hvx_params);
+    // NRF_LOG_INFO("ring_indicate err_code=%d, ind_data[0]=%2X, ind_data[2]=%2X, len=%d",
+    //              err_code, ind_data[0], ind_data[2], *(hvx_params.p_len));
   }
-
   return err_code;
+}
+
+uint32_t ring_indicate(uint8_t *ind_data, uint16_t ind_len) {
+  uint32_t err_code;
+  NRF_LOG_INFO("ind_data[0]=0x%2X, ind_data[2]=0x%2X, ind_data[3]=0x%2X,  ind_data[4]=0x%2X",
+      ind_data[0], ind_data[2], ind_data[3], ind_data[4]);
+
+  do {
+    err_code = ring_indicate_try(ind_data, ind_len);
+    // m_trans_queue_full = true;
+    /*
+    if ((err_code != NRF_SUCCESS) && (err_code != NRF_ERROR_BUSY)) {
+        buffer_enqueue(ind_data, ind_len);
+    }
+    */
+  } while (err_code == NRF_ERROR_BUSY);
+  return err_code;
+}
+
+bool ring_notify_enabled(void) {
+  return m_ring.conn_handle != BLE_CONN_HANDLE_INVALID && m_ring.is_notify_enabled;
 }
 
 uint32_t ring_notify(uint8_t *msg, uint16_t len) {
