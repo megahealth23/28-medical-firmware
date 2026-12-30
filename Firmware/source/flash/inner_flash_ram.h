@@ -7,6 +7,8 @@
 #include <sdk_common.h>
 #include "ble_rawdata.h"
 
+#define NIRAM_FLAG "NIR2"
+
 enum crashType {
   HARDDEFAULT_ERROR = 0,
   NRF_ERROR_RESET,

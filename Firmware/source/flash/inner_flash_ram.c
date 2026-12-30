@@ -360,7 +360,6 @@ bool need_hard_restart(){
 }
 
 void initNIRAM() {
-    uint8_t *pFlag = "NIR2";
     uint8_t *p = NIramCfg.NIflag;
     uint32_t uSec = NIramCfg.utc_sec;
     uint32_t last = NIramCfg.last_start_time;
@@ -372,7 +371,7 @@ void initNIRAM() {
     // 946656000 2000-01-01 00:00:00 UTC+8
     // 2003500800 2033-06-28 00:00:00 UTC+8
 #if 1
-    if (!memcmp(p, pFlag, 4) && ((uSec >= 946656000 && uSec <= 2003500800))){
+    if (!memcmp(p, NIRAM_FLAG, sizeof(NIramCfg.NIflag)) && ((uSec >= 946656000 && uSec <= 2003500800))){
         app_set_sec(uSec);
         return;
     }
@@ -381,7 +380,7 @@ void initNIRAM() {
     NRF_LOG_INFO("Need init NIramCfg, uSec=%u", uSec);
 
     memset(&NIramCfg, 0, sizeof(NIRAM_t));
-    memcpy(&NIramCfg.NIflag[0], pFlag, 4);
+    memcpy(&NIramCfg.NIflag[0], NIRAM_FLAG, sizeof(NIramCfg.NIflag));
     NIramCfg.utc_sec = 946656000;
     NIramCfg.last_start_time = 0;
     NIramCfg.last_charge_time = NIramCfg.utc_sec;

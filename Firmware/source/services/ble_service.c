@@ -271,14 +271,13 @@ static void ble_dfu_evt_handler(ble_dfu_buttonless_evt_type_t event) {
     // YOUR_JOB: Disconnect all bonded devices that currently are connected.
     //           This is required to receive a service changed indication
     //           on bootup after a successful (or aborted) Device Firmware Update.
-    uint8_t *pFlag = "NIRA";
     extern NIRAM_t NIramCfg;
     bool rslt;
     uint32_t last_charge_time = NIramCfg.last_charge_time;
     uint8_t last_charge_percent = NIramCfg.last_charge_percent;
     uint8_t charged_percent = NIramCfg.charged_percent;
     memset(&NIramCfg, 0, sizeof(NIRAM_t));
-    memcpy(&NIramCfg.NIflag[0], pFlag, 4);
+    memcpy(&NIramCfg.NIflag[0], NIRAM_FLAG, sizeof(NIramCfg.NIflag));
 
     NIramCfg.systme_sec = app_get_sec();
     NIramCfg.utc_sec = UTC_getClock();
