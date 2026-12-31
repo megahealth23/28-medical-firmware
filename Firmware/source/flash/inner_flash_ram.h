@@ -189,6 +189,10 @@ typedef struct _productMacSn
     uint16_t clibration[20];
 } productMacSn;
 
+typedef struct {
+    uint8_t sbp, dbp;
+} bp_calibration_t;
+
 typedef  struct st_ni_flash_data{
     user_descriptor user;
 
@@ -196,7 +200,10 @@ typedef  struct st_ni_flash_data{
 
     uint16_t cur_sec_report_id;
     uint16_t cur_daily_report_id;
-    uint8_t sec_report_ids[32];
+    // Reuse six obsolete report ID bytes without moving mark or CRC.
+    uint8_t sec_report_ids[26];
+    uint16_t bp_tag;
+    bp_calibration_t bp[2]; // 0 morning, 1 evening
     uint16_t mark;
     uint8_t initative_hard_reset;
     uint8_t padding[3];
@@ -227,6 +234,10 @@ typedef struct _ring_info_t
 void update_NI_ram_4_dfu(void);
 /**@brief Mark the next startup for DFU report cleanup. */
 void update_NI_flash_nvmc_4_dfu(void);
+/**@brief Save one BP reference pair in mmHg. */
+ret_code_t bp_calibration_save(uint8_t slot, uint8_t sbp, uint8_t dbp);
+/**@brief Read the configured pair, falling back to the other slot or 120/80. */
+bp_calibration_t bp_calibration_get(uint8_t slot);
 void init_NI_flash();
 void initNIRAM();
 void SaveCrash(struct st_dump *dp);

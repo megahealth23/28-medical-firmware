@@ -68,6 +68,7 @@ extern "C"
 		APP_SET_DEVICE_SHUTDOWN 	= 0xB2,
 		APP_SET_MAC_SN              = 0xB3,
 		APP_SET_CHARGE_ENABLE       = 0xB9,
+		APP_SET_BP_CALIBRATION      = 0xBA,
 
         APP_SET_PS_CMD              = 0xD0, //APP SET module to professional sleep module
 		APP_GET_BATT_CMD 			= 0xD2,
@@ -140,10 +141,10 @@ extern "C"
 
 	/**************************************************************
 	 *
-	 *	Status 操作错误�
+	 *	Status 操作错误�
 	 *	0x00-0x1f:	操作正确回复
-	 *	0x20-0x9f:	APP端操�
-	 *	0xa0-0xff:	设备端操作结�
+	 *	0x20-0x9f:	APP端操�
+	 *	0xa0-0xff:	设备端操作结�
 	*/
 	enum {
 		CMD_SUCCESS			= 0x00,
@@ -154,8 +155,8 @@ extern "C"
 		PARAM_NOT_RESOLVE	= 0x21, 	// 参数无法解析 
 
 		RECORDS_CTRL_ERR	= 0x23, 	// 记录数据操作出错
-		AFE_MONITORING		= 0x24, 	// AFE44XX检测记录已经开�
-		AFE_SPORTING		= 0x25, 	// AFE44XX检测记录已经开�
+		AFE_MONITORING		= 0x24, 	// AFE44XX检测记录已经开�
+		AFE_SPORTING		= 0x25, 	// AFE44XX检测记录已经开�
 		REPEATE_ERR			= 0x26, 	// 重复操作
 
 		UNKNOWN_CMD			= 0x9F, 	// app cmd err

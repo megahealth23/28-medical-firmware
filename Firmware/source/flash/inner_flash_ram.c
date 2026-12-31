@@ -132,6 +132,43 @@ ret_code_t update_NI_flash(){
     return rc;
 }
 
+#define BP_CALIBRATION_TAG 0x4250u
+
+bp_calibration_t bp_calibration_get(uint8_t slot){
+    if (slot < 2 && g_NI_flash.bp_tag == BP_CALIBRATION_TAG) {
+        bp_calibration_t value = g_NI_flash.bp[slot];
+        if (!value.dbp)
+            value = g_NI_flash.bp[1 - slot];
+        if (value.dbp && value.sbp > value.dbp)
+            return value;
+    }
+    return (bp_calibration_t){120, 80};
+}
+
+ret_code_t bp_calibration_save(uint8_t slot, uint8_t sbp, uint8_t dbp){
+    if (slot > 1 || !dbp || sbp <= dbp)
+        return NRF_ERROR_INVALID_PARAM;
+
+    if (g_NI_flash.bp_tag == BP_CALIBRATION_TAG &&
+        g_NI_flash.bp[slot].sbp == sbp && g_NI_flash.bp[slot].dbp == dbp)
+        return NRF_SUCCESS;
+
+    ST_NI_FLASH_DATA previous = g_NI_flash;
+    if (g_NI_flash.bp_tag != BP_CALIBRATION_TAG) {
+        memset(g_NI_flash.bp, 0, sizeof(g_NI_flash.bp));
+        g_NI_flash.bp_tag = BP_CALIBRATION_TAG;
+    }
+    g_NI_flash.bp[slot] = (bp_calibration_t){sbp, dbp};
+    ret_code_t rc = update_NI_flash();
+    // The asynchronous fstorage callback only logs completion errors.
+    if (rc == NRF_SUCCESS && memcmp((const void *)NI_FLASH_DATA_START_ADDR,
+                                    &g_NI_flash, sizeof(g_NI_flash)) != 0)
+        rc = NRF_ERROR_INTERNAL;
+    if (rc != NRF_SUCCESS)
+        g_NI_flash = previous;
+    return rc;
+}
+
 ret_code_t update_NI_flash_local(){
     wait_for_flash_ready(&fstorage);
     ret_code_t rc = nrf_fstorage_erase(&fstorage, NI_FLASH_START_ADDR, 1, NULL);

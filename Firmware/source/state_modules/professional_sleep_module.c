@@ -14,9 +14,8 @@
 #include "../algorithm/bp/mega_bp_step_trimmed.h"
 
 #define PS_BP_SAMPLE_RATE_HZ 100
-// Test references only. Never feed estimated pressures back as calibration.
-#define PS_BP_TEST_SBP 120
-#define PS_BP_TEST_DBP 80
+static bp_calibration_t ps_bp_reference;
+static uint8_t ps_bp_slot;
 
 static bool ps_bp_reset_pending;
 static bool ps_bp_pending;
@@ -26,6 +25,34 @@ static volatile struct {
     boolean_T need_calibration;
 } ps_bp_probe;
 
+static uint8_t ps_bp_local_slot(void)
+{
+    UTCTimeStruct local;
+    UTC_convertUTCTime_1(&local, UTC_getClock(), NIramCfg.auto_sleep_timezone_hour,
+                         NIramCfg.auto_sleep_timezone_min);
+    return (local.hour >= 10 && local.hour < 22) ? 0 : 1;
+}
+
+static void ps_bp_restart(uint8_t slot)
+{
+    ps_bp_slot = slot;
+    ps_bp_reference = bp_calibration_get(slot);
+    mega_bp_step_trimmed_initialize();
+    ps_bp_reset_pending = true;
+    ps_bp_pending = false;
+    ps_bp_probe.sbp = 0;
+    ps_bp_probe.dbp = 0;
+    ps_bp_probe.need_calibration = false;
+    NRF_LOG_INFO("BP restart slot=%u", slot);
+}
+
+void ps_bp_refresh(uint8_t updated_slot)
+{
+    uint8_t slot = ps_bp_local_slot();
+    if (slot != ps_bp_slot || slot == updated_slot)
+        ps_bp_restart(slot);
+}
+
 static void ps_bp_process_fifo(const struct afe4900_sensor_data *frames, int16_t count)
 {
     uint8_t sbp = 0;
@@ -34,7 +61,7 @@ static void ps_bp_process_fifo(const struct afe4900_sensor_data *frames, int16_t
 
     for (int16_t i = 0; i < count; ++i) {
         int32_t green = frames[i].phase3 - frames[i].phase4;
-        mega_bp_step_trimmed(green, 0, 0, 0, PS_BP_TEST_SBP, PS_BP_TEST_DBP,
+        mega_bp_step_trimmed(green, 0, 0, 0, ps_bp_reference.sbp, ps_bp_reference.dbp,
                              false, PS_BP_SAMPLE_RATE_HZ, ps_bp_reset_pending,
                              &sbp, &dbp, &need_calibration);
         FPU_TRACE("BP output", green);
@@ -116,12 +143,7 @@ ret_code_t PS_init(){
     memset(g_HrRRNum,0,HR_ALG_RR_NUM*sizeof(uint16_t));
     g_HrRRCnt = 0;
 #ifdef PS_BP_EXPERIMENT
-    mega_bp_step_trimmed_initialize();
-    ps_bp_reset_pending = true;
-    ps_bp_pending = false;
-    ps_bp_probe.sbp = 0;
-    ps_bp_probe.dbp = 0;
-    ps_bp_probe.need_calibration = false;
+    ps_bp_restart(ps_bp_local_slot());
 #endif
     //if(NIramCfg.cur_module != e_PS)
     //    clear_module_report_ram();
@@ -155,6 +177,7 @@ void PS_process_sys(void *pMsg){
         case SYS_ONE_SECOND:{
             report_statistics_second(g_afe.offhand_flg != 0);
 #ifdef PS_BP_EXPERIMENT
+            ps_bp_refresh(UINT8_MAX);
             if (ps_bp_pending) {
                 ps_bp_pending = false;
                 if (!g_afe.offhand_flg)

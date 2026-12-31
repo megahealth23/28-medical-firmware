@@ -599,9 +599,23 @@ bool state_modules_BLE_process(uint8_t *pR, uint8_t *out){
                 rStatus = REPORT_BLOCK_ERR;
         }
         break;
+#ifdef PS_BP_EXPERIMENT
+        case APP_SET_BP_CALIBRATION: {
+            ret_code_t rc = bp_calibration_save(pR[3], pR[4], pR[5]);
+            if (rc != NRF_SUCCESS)
+                rStatus = (rc == NRF_ERROR_INVALID_PARAM) ? PARAM_NOT_RESOLVE : FLASH_ERR;
+            else if (is_module_start && cur_module_type() == e_PS)
+                ps_bp_refresh(pR[3]);
+            break;
+        }
+#endif
         case APP_SET_TIME_CMD: {// set time
             uint32_t interval = app_get_sec() - NIramCfg.last_charge_time;
             rStatus = app_set_time(pR, &out[3]);
+#ifdef PS_BP_EXPERIMENT
+            if (rStatus == CMD_SUCCESS && is_module_start && cur_module_type() == e_PS)
+                ps_bp_refresh(UINT8_MAX);
+#endif
             NIramCfg.last_charge_time = app_get_sec() - interval;
         }
         break;

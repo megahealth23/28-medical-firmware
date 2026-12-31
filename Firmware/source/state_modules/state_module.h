@@ -21,6 +21,10 @@ extern uint32_t s_sys_module_evt;
 MODULE_FUNC_DEF(LP)
 MODULE_FUNC_DEF(CHARG)
 MODULE_FUNC_DEF(PS)
+#ifdef PS_BP_EXPERIMENT
+/**@brief Refresh BP on local period change or active calibration update (UINT8_MAX for clock only). */
+void ps_bp_refresh(uint8_t updated_slot);
+#endif
 MODULE_FUNC_DEF(DAILY)
 //MODULE_FUNC_DEF(base_module)
 
